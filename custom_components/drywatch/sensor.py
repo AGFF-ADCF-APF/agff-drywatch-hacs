@@ -50,7 +50,8 @@ class Rechner:
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
         self.entry = entry
-        self.cfg = {**entry.data, **entry.options}
+        # Die Optionen enthalten nach dem ersten Speichern alle Felder; ein dort geleertes Feld gilt als entfernt.
+        self.cfg = dict(entry.options) if entry.options else dict(entry.data)
         self.entities: list[DrywatchSensor] = []
         self.ergebnis: dict[str, Any] | None = None
 

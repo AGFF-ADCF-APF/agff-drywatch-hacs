@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.1.1 – 24.11.2026
+
+- Home Assistant: Ein in den Optionen geleerter freiwilliger Sensor (aussen, Luftmenge) oder eine geleerte feste Luftmenge
+  gilt jetzt als entfernt; vorher rechnete die Integration still mit dem Wert aus der Ersteinrichtung weiter.
+- Mindestversion Home Assistant 2024.12.0 (vorher 2024.7.0 angegeben, aber der Optionen-Dialog lief erst ab 2024.12).
+- Integrationstests in einem echten Home Assistant (`scripts/ha-test.sh`): Einrichtung, Werte, Änderungen der Quellen,
+  Luftmenge in m³/h, feste Luftmenge, fehlende Quelle, Optionen, Entladen, Auslieferung der Card.
+
 ## 0.1.0 – 24.11.2026
 
 - Erster Stand: gemeinsamer JS-Kern aus agff-app-drywatch (Wasserentzug, Stapeldruck, Rosthöhe nach Kittl, Lüfterkennlinien

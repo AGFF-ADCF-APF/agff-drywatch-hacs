@@ -38,7 +38,12 @@ Auf dem Heimserver ist kein Node installiert; das Skript nimmt einen festgenagel
 ```bash
 scripts/build.sh          # Tests (JS + Python), Card, Grav-Asset, dist/grav-plugin-agff-drywatch-<version>.zip
 scripts/build.sh test     # nur Tests
+scripts/ha-test.sh        # Integration in einem echten Home Assistant (pytest, ohne UI), im Python-Container
 ```
+
+`scripts/ha-test.sh` nimmt Home Assistant 2026.10.4. Die Mindestversion aus `hacs.json` (2024.12.0) prüft man mit
+`PY_IMAGE=python:3.12.8-slim PAKET="pytest-homeassistant-custom-component==0.13.190 josepy<2" scripts/ha-test.sh`;
+dort meldet der alte Testrahmen beim Card-Test einen Fehler beim Aufräumen (übrig gebliebener Thread), die Tests selbst laufen durch.
 
 Nach Änderungen an `src/` immer bauen und `custom_components/drywatch/frontend/drywatch-card.js` mitcommitten.
 Version überall gleich halten: `package.json`, `custom_components/drywatch/manifest.json`, `custom_components/drywatch/const.py`, `grav/blueprints.yaml`.

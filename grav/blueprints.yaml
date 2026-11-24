@@ -1,7 +1,7 @@
 name: AGFF DryWatch
 slug: agff-drywatch
 type: plugin
-version: 0.1.0
+version: 0.1.1
 description: 'Baustein [drywatch]: Rechner für die Heubelüftung (Wasserentzug, Trocknungsphase, Empfehlung) mit Hintergrundwissen; manuelle Eingabe ohne Sensoren. Gleicher Kern wie die Home-Assistant-Card.'
 icon: fire
 author:
