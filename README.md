@@ -48,6 +48,9 @@ dort meldet der alte Testrahmen beim Card-Test einen Fehler beim Aufräumen (üb
 Nach Änderungen an `src/` immer bauen und `custom_components/drywatch/frontend/drywatch-card.js` mitcommitten.
 Version überall gleich halten: `package.json`, `custom_components/drywatch/manifest.json`, `custom_components/drywatch/const.py`, `grav/blueprints.yaml`.
 
+Test-Home-Assistant mit Schiebereglern statt echter Sensoren: `cd ha-test && docker compose up -d`, dann
+http://192.168.0.73:8123 (nur LAN), Testkonto im Browser anlegen, Integration DryWatch hinzufügen, Dashboard «DryWatch Test».
+
 Ausprobieren ohne HA und Grav: nach dem Bauen `python3 -m http.server` im Repo-Ordner, dann `/demo/` öffnen.
 
 ## Home Assistant

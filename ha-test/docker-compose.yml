@@ -1,0 +1,16 @@
+# Lokales Test-Home-Assistant für die Integration und die Card (nur im LAN, nicht über Traefik).
+#   cd ha-test && docker compose up -d       → http://192.168.0.73:8123
+# Beim ersten Aufruf legt man im Browser ein Testkonto an (Onboarding); es lebt nur in config/.storage (nicht in git).
+# Aufräumen: docker compose down && docker run --rm -v "$PWD/config":/c alpine sh -c 'cd /c && ls -A | grep -vx configuration.yaml | grep -vx drywatch.yaml | xargs rm -rf'
+name: agff-drywatch-ha-test
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:2026.10.4
+    restart: "no"
+    network_mode: bridge   # Docker-Adresspool auf dem Heimserver ist voll, eigenes Netz nicht nötig
+    ports: ["192.168.0.73:8123:8123", "127.0.0.1:8123:8123"]
+    environment:
+      TZ: Europe/Zurich
+    volumes:
+      - ./config:/config
+      - ../custom_components/drywatch:/config/custom_components/drywatch:ro

@@ -5,3 +5,7 @@ grav/assets/
 __pycache__/
 *.pyc
 .DS_Store
+# Test-HA: nur die Vorlagen ins Repo, Laufzeitdaten (inkl. Testkonto) nicht
+ha-test/config/*
+!ha-test/config/configuration.yaml
+!ha-test/config/drywatch.yaml
