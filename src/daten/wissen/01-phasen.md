@@ -18,6 +18,7 @@
 - Intervallbetrieb ist häufig energetisch günstiger (z.B. 1 h EIN, 3-4 h AUS).
 - TS-Verlauf dokumentieren und Intervalle anpassen.
 - Dauerbetrieb ist in dieser Phase oft energetisch ungünstig.
+- Im Lernspiel Heureka ausprobieren: [Lüfter Tag und Nacht – was bringt es, was kostet der Strom?](https://app.graswachstum.ch/heureka/?szenario=heudauer)
 
 ## Lagerung (> 88% TS)
 **Ziel:** Stabilität halten, Nachwärme früh erkennen.
@@ -28,6 +29,7 @@
 ## Ziel Trocknungsdauer
 - Zielwert: möglichst vollständige Trocknung innerhalb von **80 h (Lose)** bzw. **60 h (Ballen)**.
 - Die Anlage sollte als Faustregel etwa **1/3 bis 1/2 der Erntefläche** zeitgerecht bewältigen können.
+- Im Lernspiel Heureka ausprobieren: [Vor dem Gewitter feucht eingeführt – schafft die Kaltbelüftung die 80 h?](https://app.graswachstum.ch/heureka/?szenario=heugewitter)
 
 ## Risikoentwicklung (Einlagerung)
 - Auch bei scheinbar trockenem Futter kann Restatmung Wärme und Feuchte erzeugen.

@@ -1,5 +1,10 @@
 # Änderungen
 
+## Unveröffentlicht
+
+- Hintergrundwissen: Links «Im Lernspiel Heureka ausprobieren» auf passende Szenarien (Lüfter Tag und Nacht, vor dem Gewitter,
+  Lüfter mag nicht, zu hoch gefüllt, Heu mit Tau, Nest übersehen), gleich wie in agff-app-drywatch.
+
 ## 0.1.1 – 24.11.2026
 
 - Home Assistant: Ein in den Optionen geleerter freiwilliger Sensor (aussen, Luftmenge) oder eine geleerte feste Luftmenge

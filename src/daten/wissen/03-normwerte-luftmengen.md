@@ -20,6 +20,8 @@
 ## Dimensionierungstabelle (n. Kittl/Galler 2020)
 Grundlage: 2–3 Chargen je Schnitt, Luftgeschwindigkeit Sammelkanal 4 m/s, Druckkanal 10 m/s.
 
+- Im Lernspiel Heureka ausprobieren: [Box zu klein für die Parzelle – reicht die Luft bei 2,6 m Stockhöhe?](https://app.graswachstum.ch/heureka/?szenario=zuhoch)
+
 | Mähfläche [ha] | Boxenfläche [m²] | Rosthöhe [cm] | Abdeckbreite [cm] | Ventilator halbe Sh [m³/h] | Ventilator volle Sh [m³/h] | Sammelkanal [m²] | Druckkanal [m²] | Lüfter [kW] | Entfeuchter [kW] |
 |---|---|---|---|---|---|---|---|---|---|
 | 6–8 | 40 | 41 | 49 | 15.840 | 10.080 | 1,10 | 0,44 | 5 | 7 |
