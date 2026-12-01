@@ -13,6 +13,7 @@ import '../ui/drywatch-panel.js';
 import '../ui/luefter-wahl.js';
 import { luefterZeile } from '../ui/luefter-wahl.js';
 import { uebersetzer } from '../ui/texte.js';
+import { PruefDialog, PRUEF_STIL } from './pruefung-dialog.js';
 
 // Grössen der Integration → Schlüssel im Panel, erlaubte Quellen
 const GROESSEN = {
@@ -43,6 +44,21 @@ function sensorWert(hass, g, entity) {
     if (v === null) return null;
     return g.startsWith('t_') ? temperatur(v, s.attributes?.unit_of_measurement) : v;
 }
+
+/** «vor 5 h» aus ISO-Zeit */
+export function vorZeit(t, iso) {
+    const ms = Date.now() - Date.parse(iso);
+    if (!Number.isFinite(ms)) return '';
+    const h = ms / 3.6e6;
+    if (h < 1) return t('vor_min', { n: Math.max(1, Math.round(h * 60)) });
+    if (h < 48) return t('vor_h', { n: Math.round(h) });
+    return t('vor_tage', { n: Math.round(h / 24) });
+}
+
+const csvFeld = v => {
+    const s = String(v ?? '');
+    return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
 
 function navigiere(pfad) {
     history.pushState(null, '', pfad);
@@ -95,7 +111,7 @@ const CARD_STIL = `
 :host { display: block; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-ha-card { padding: 12px; }
+ha-card { display: block; padding: 12px; }
 .kopf { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
 .reiter { display: flex; gap: 4px; flex-wrap: wrap; flex: 1 1 auto; min-width: 0; }
 .reiter button { font: inherit; min-height: 40px; padding: 6px 12px; border-radius: 999px; cursor: pointer;
@@ -133,6 +149,18 @@ h3 { margin: 0; font-size: 1rem; }
 .alle input { width: auto; min-height: 0; }
 .luefter-info { font-size: .85rem; color: var(--secondary-text-color); overflow-wrap: anywhere; }
 .fehler { color: var(--error-color, #c62828); font-weight: 700; }
+.aktionen { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+.kontrolle { font-size: .85rem; color: var(--secondary-text-color); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.kontrolle[data-faellig] .wann { color: var(--error-color, #c62828); font-weight: 700; }
+.journal { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.journal details { border: 1px solid var(--divider-color, #d6ddd2); border-radius: 8px; padding: 0 10px; }
+.journal summary { cursor: pointer; min-height: 44px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 0; }
+.journal .zeit { font-weight: 700; }
+.journal dl { display: grid; grid-template-columns: minmax(0, 38%) minmax(0, 1fr); gap: 2px 10px; font-size: .85rem; margin: 0 0 10px; }
+.journal dt { color: var(--secondary-text-color); }
+.journal dd { margin: 0; overflow-wrap: anywhere; }
+.meldung { position: sticky; bottom: 8px; margin-top: 8px; padding: 8px 12px; border-radius: 8px; background: #2e7d32; color: #fff; font-weight: 700; }
+${PRUEF_STIL}
 @media (max-width: 480px) { .quelle { grid-template-columns: 1fr; } .raster { grid-template-columns: 1fr; } }
 `;
 
@@ -172,6 +200,10 @@ class DrywatchCard extends Basis {
 
     _zeichne() {
         if (!this._config || !this._hass) return;
+        // Offenen Dialog (Prüfung, Journal, Einstellungen) nicht wegzeichnen; nach dem Schliessen nachholen
+        const offen = this.shadowRoot.getElementById('modal');
+        if (offen?.open) { this._spaeter = true; return; }
+        this._spaeter = false;
         const t = this.t;
         const sichtbar = this._sichtbare();
         const stock = this._aktueller();
@@ -197,6 +229,12 @@ class DrywatchCard extends Basis {
             <div class="kopf">${reiter}
                 ${this._admin ? `<button class="zahnrad" id="zahnrad" title="${esc(t('einstellungen'))}" aria-label="${esc(t('einstellungen'))}">⚙</button>` : ''}
             </div>
+            <div class="aktionen">
+                <button class="knopf haupt" id="pruefen">${esc(t('pruefen'))}</button>
+                <button class="knopf" id="journal">${esc(t('journal'))}</button>
+                <span class="kontrolle" id="kontrolle"></span>
+            </div>
+            <div class="meldung" id="meldung" hidden></div>
             <agff-drywatch modus="ha" sprache="${esc(this._hass.locale?.language || this._hass.language || 'de')}"
                 ${this._config.wissen === false ? 'ohne-wissen' : ''}
                 ${this._config.datei_basis ? `datei-basis="${esc(this._config.datei_basis)}"` : ''}></agff-drywatch>
@@ -208,6 +246,9 @@ class DrywatchCard extends Basis {
             this._zeichne();
         }));
         $('zahnrad')?.addEventListener('click', () => this._oeffneEinstellungen());
+        $('pruefen').addEventListener('click', () => this._oeffnePruefung());
+        $('modal').addEventListener('close', () => { if (this._spaeter) this._zeichne(); });
+        $('journal').addEventListener('click', () => this._oeffneJournal());
         const panel = this.shadowRoot.querySelector('agff-drywatch');
         panel.addEventListener('drywatch-handwert', e => this._setzeHandwert(e.detail.k, e.detail.wert));
         panel.addEventListener('drywatch-handwert-loeschen', e => this._loescheHandwert(e.detail.k));
@@ -248,12 +289,172 @@ class DrywatchCard extends Basis {
                 sensor_wert: art === 'uebersteuert' ? sensorWert(hass, g, stock.quellen[g].entity) : null
             };
         }
+        this._zeigeKontrolle(stock);
         // Nur neu zeichnen, wenn sich etwas geändert hat (hass kommt bei jeder Zustandsänderung in HA)
         const daten = { werte, quellen, luefter: stock.luefter };
         const schluessel = JSON.stringify(daten);
         if (schluessel === this._zuletzt) return;
         this._zuletzt = schluessel;
         this._panel.setze(daten);
+    }
+
+    _zeigeKontrolle(stock) {
+        const t = this.t;
+        const el = this.shadowRoot.getElementById('kontrolle');
+        if (!el) return;
+        const lk = this._hass.states[stock.sensoren.letzte_kontrolle];
+        const faellig = this._hass.states[stock.sensoren.kontrolle_faellig]?.state === 'on';
+        const zeit = lk && !['unknown', 'unavailable'].includes(lk.state) ? lk.state : null;
+        const stufe = lk?.attributes?.stufe;
+        el.toggleAttribute('data-faellig', faellig);
+        el.innerHTML = `${esc(t('letzte_kontrolle'))}: <span class="wann">${esc(zeit ? vorZeit(t, zeit) : t('nie'))}${faellig ? ` · ${esc(t('faellig'))}` : ''}</span>
+            ${zeit && stufe ? `<span class="stufe" data-stufe="${esc(stufe)}">${esc(t('stufe.' + stufe))}</span>` : ''}
+            ${zeit && lk.attributes?.person ? `· ${esc(lk.attributes.person)}` : ''}`;
+    }
+
+    _meldung(text) {
+        const el = this.shadowRoot.getElementById('meldung');
+        if (!el) return;
+        el.textContent = text;
+        el.hidden = false;
+        clearTimeout(this._meldungZeit);
+        this._meldungZeit = setTimeout(() => { el.hidden = true; }, 4000);
+    }
+
+    // --- Werte prüfen und Journal ----------------------------------------------------------------------------------
+
+    async _ladeJournal(stock, vor) {
+        return this._hass.callWS({ type: 'drywatch/journal', entry_id: stock.entry_id, limit: 20, ...(vor ? { vor } : {}) });
+    }
+
+    async _oeffnePruefung() {
+        const stock = this._aktueller();
+        if (!stock) return;
+        let vorherige = [];
+        try { vorherige = (await this._ladeJournal(stock)).eintraege; } catch { /* ohne frühere Kontrollen weiter */ }
+        const hass = this._hass;
+        const sensorwerte = {};
+        for (const g of ['t_zuluft', 'rf_zuluft', 't_abluft', 'rf_abluft']) {
+            if (stock.quellen[g]?.quelle === 'sensor') sensorwerte[g] = sensorWert(hass, g, stock.quellen[g].entity);
+        }
+        if (stock.quellen.druck?.quelle === 'sensor') sensorwerte.druck = zahl(hass.states[stock.sensoren.druck]);
+        const phase = hass.states[stock.sensoren.phase]?.state;
+        new PruefDialog(this.shadowRoot.getElementById('modal'), {
+            hass, stock, sensorwerte, vorherige, t: this.t,
+            phase: ['start', 'haupt', 'end', 'lager'].includes(phase) ? phase : null,
+            gespeichert: () => this._meldung(this.t('gespeichert'))
+        }).oeffne();
+    }
+
+    async _oeffneJournal() {
+        const stock = this._aktueller();
+        if (!stock) return;
+        this._journal = { stock, eintraege: [], mehr: false };
+        const modal = this.shadowRoot.getElementById('modal');
+        try {
+            const r = await this._ladeJournal(stock);
+            Object.assign(this._journal, r);
+        } catch (e) {
+            this._journal.fehler = e?.message || String(e);
+        }
+        this._zeichneJournal();
+        if (!modal.open) modal.showModal();
+    }
+
+    _zeichneJournal() {
+        const t = this.t;
+        const j = this._journal;
+        const modal = this.shadowRoot.getElementById('modal');
+        const datum = iso => new Date(iso).toLocaleString(this._hass.locale?.language || 'de', { dateStyle: 'short', timeStyle: 'short' });
+        const befund = x => {
+            const w = { ...x.werte };
+            if (w.groesse) w.groesse = t(w.groesse);
+            return `<li data-stufe="${esc(x.stufe)}"><span class="stufe" data-stufe="${esc(x.stufe)}">${esc(t('stufe.' + x.stufe))}</span> ${esc(t(x.text, w))}</li>`;
+        };
+        const zeilen = j.eintraege.map(e => {
+            const k = e.kontrolle || {};
+            const luft = (ort) => k[ort] && (k[ort].t != null || k[ort].rf != null) ? `${k[ort].t ?? '–'} °C · ${k[ort].rf ?? '–'} %` : '';
+            const ms = (k.messstellen || []).filter(m => m.t != null).map(m => `${m.name || '?'}${m.tiefe != null ? ` (${m.tiefe} m)` : ''}: ${m.t} °C`).join(', ');
+            const sinne = Object.entries(k.sinne || {}).flatMap(([b, ids]) => (ids || []).map(id => t(`sinn.${b}.${id}`))).join(', ');
+            const l = k.luefter || {};
+            const angaben = [
+                [t('s.zuluft'), luft('zuluft')], [t('s.abluft'), luft('abluft')], [t('s.messstellen'), ms],
+                [t('s.waermebild'), k.waermebild?.t != null ? `${k.waermebild.t} °C ${k.waermebild.ort || ''}` : ''],
+                [t('s.sinne'), sinne],
+                [t('f.betrieb'), [l.betrieb ? t('betrieb.' + l.betrieb) : '', l.druck != null ? `${l.druck} mbar` : ''].filter(Boolean).join(' · ')],
+                [t('f.notiz'), e.notiz],
+                [t('j.uebernommen'), Object.entries(e.uebernommen || {}).map(([g, w]) => `${t('g.' + g)} ${w}`).join(', ')]
+            ].filter(([, v]) => v);
+            return `<li><details><summary><span class="zeit">${esc(datum(e.zeit))}</span>
+                    <span class="stufe" data-stufe="${esc(e.stufe)}">${esc(t('stufe.' + e.stufe))}</span>
+                    ${e.max_temp != null ? `<span>${esc(t('j.max', { t: Number(e.max_temp).toFixed(1) }))}</span>` : ''}
+                    <span>${esc(e.person)}</span></summary>
+                ${(e.befunde || []).length ? `<ul class="befunde">${e.befunde.map(befund).join('')}</ul>` : `<p>${esc(t('keine_befunde'))}</p>`}
+                <dl>${angaben.map(([k2, v]) => `<dt>${esc(k2)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+                ${this._admin ? `<p><button type="button" class="knopf" data-loeschen="${esc(e.id)}">${esc(t('j.loeschen'))}</button></p>` : ''}
+            </details></li>`;
+        }).join('');
+        modal.innerHTML = `<form class="modal" method="dialog">
+            <header><h2>${esc(t('journal'))} · ${esc(j.stock.name)}</h2><button type="button" class="knopf" data-zu>${esc(t('schliessen'))}</button></header>
+            <div class="inhalt">
+                ${j.fehler ? `<p class="fehler">${esc(j.fehler)}</p>` : ''}
+                ${j.eintraege.length ? `<ul class="journal">${zeilen}</ul>` : `<p>${esc(t('j.leer'))}</p>`}
+                ${j.mehr ? `<button type="button" class="knopf" id="j-mehr">${esc(t('j.mehr'))}</button>` : ''}
+            </div>
+            <footer>
+                <button type="button" class="knopf" id="j-csv" ${j.eintraege.length ? '' : 'disabled'}>${esc(t('j.export'))}</button>
+                <button type="button" class="knopf haupt" id="j-pruefen">${esc(t('pruefen'))}</button>
+            </footer></form>`;
+        const $ = id => modal.querySelector('#' + id);
+        modal.querySelectorAll('[data-zu]').forEach(b => b.addEventListener('click', () => modal.close()));
+        $('j-pruefen').addEventListener('click', () => { modal.close(); this._oeffnePruefung(); });
+        $('j-mehr')?.addEventListener('click', async () => {
+            const r = await this._ladeJournal(j.stock, j.eintraege[j.eintraege.length - 1].zeit);
+            j.eintraege.push(...r.eintraege);
+            j.mehr = r.mehr;
+            this._zeichneJournal();
+        });
+        $('j-csv').addEventListener('click', () => this._csv());
+        modal.querySelectorAll('[data-loeschen]').forEach(b => b.addEventListener('click', async () => {
+            if (!confirm(t('j.loeschen_frage'))) return;
+            await this._hass.callWS({ type: 'drywatch/journal_loeschen', entry_id: j.stock.entry_id, eintrag: b.dataset.loeschen });
+            j.eintraege = j.eintraege.filter(e => e.id !== b.dataset.loeschen);
+            this._zeichneJournal();
+        }));
+    }
+
+    async _csv() {
+        const t = this.t;
+        const j = this._journal;
+        // Alle Einträge holen, nicht nur die angezeigten
+        let alle = [...j.eintraege];
+        let mehr = j.mehr;
+        while (mehr) {
+            const r = await this._ladeJournal(j.stock, alle[alle.length - 1].zeit);
+            alle.push(...r.eintraege);
+            mehr = r.mehr;
+        }
+        const kopf = ['zeit', 'person', 'stufe', 'max_temp', 'zuluft_t', 'zuluft_rf', 'abluft_t', 'abluft_rf', 'messstellen',
+            'waermebild_t', 'waermebild_ort', 'griff', 'geruch', 'sicht', 'luefter', 'druck_mbar', 'geraeusch', 'ansaugung_frei',
+            'befunde', 'notiz', 'uebernommen'];
+        const zeilen = alle.map(e => {
+            const k = e.kontrolle || {};
+            const l = k.luefter || {};
+            return [e.zeit, e.person, e.stufe, e.max_temp, k.zuluft?.t, k.zuluft?.rf, k.abluft?.t, k.abluft?.rf,
+                (k.messstellen || []).filter(m => m.t != null).map(m => `${m.name}${m.tiefe != null ? `@${m.tiefe}m` : ''}=${m.t}`).join(' | '),
+                k.waermebild?.t, k.waermebild?.ort, ...['griff', 'geruch', 'sicht'].map(b => (k.sinne?.[b] || []).join(' | ')),
+                l.betrieb, l.druck, l.geraeusch, l.ansaugung_frei,
+                (e.befunde || []).map(x => { const w = { ...x.werte }; if (w.groesse) w.groesse = t(w.groesse); return `[${x.stufe}] ${t(x.text, w)}`; }).join(' | '),
+                e.notiz, Object.entries(e.uebernommen || {}).map(([g, w]) => `${g}=${w}`).join(' | ')].map(csvFeld).join(';');
+        });
+        const blob = new Blob(['\ufeff' + [kopf.join(';'), ...zeilen].join('\r\n')], { type: 'text/csv;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `drywatch-journal-${j.stock.name.replace(/[^\w-]+/g, '_')}-${new Date().toISOString().slice(0, 10)}.csv`;
+        this.shadowRoot.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }
 
     async _setzeHandwert(kern, wert) {
@@ -409,8 +610,9 @@ class DrywatchCard extends Basis {
 const UEBERSICHT_STIL = `
 :host { display: block; }
 * { box-sizing: border-box; }
-ha-card { padding: 12px; }
+ha-card { display: block; padding: 12px; container-type: inline-size; }
 h2 { margin: 0 0 8px; font-size: 1.1rem; }
+.nur-schmal { display: none; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 8px 6px; border-top: 1px solid var(--divider-color, #d6ddd2); vertical-align: top; }
 th { font-size: .75rem; color: var(--secondary-text-color); font-weight: 400; border-top: 0; }
@@ -424,7 +626,13 @@ tr[data-id] { cursor: pointer; }
 .hand { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: .75rem; font-weight: 700; color: #fff; background: #c2410c; margin-top: 2px; }
 .hand.alt { background: var(--error-color, #c62828); }
 .leer { color: var(--secondary-text-color); }
-@media (max-width: 420px) { .weg { display: none; } }
+td.kontrolle { font-size: .85rem; white-space: nowrap; }
+td.kontrolle.faellig { color: var(--error-color, #c62828); }
+.punkt { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; background: #2e7d32; }
+.punkt[data-stufe="gelb"] { background: #a16207; } .punkt[data-stufe="orange"] { background: #c2410c; }
+.punkt[data-stufe="rot"] { background: #c62828; } .punkt[data-stufe="alarm"] { background: #7f1d1d; }
+@container (max-width: 560px) { .weg2 { display: none; } }
+@container (max-width: 460px) { .weg { display: none; } .nur-schmal { display: inline; } th, td { padding: 8px 4px; } }
 `;
 
 class DrywatchUebersicht extends Basis {
@@ -461,19 +669,27 @@ class DrywatchUebersicht extends Basis {
             const n = zahl(hw) || 0;
             const alt = (hw?.attributes?.veraltet || []).length;
             const hatPhase = phase && !['unknown', 'unavailable'].includes(phase);
+            const lk = st('letzte_kontrolle');
+            const lkZeit = lk && !['unknown', 'unavailable'].includes(lk.state) ? lk.state : null;
+            const faellig = hass.states[s.sensoren.kontrolle_faellig]?.state === 'on';
+            const lkStufe = lk?.attributes?.stufe;
             return `<tr data-id="${esc(s.entry_id)}">
                 <td><strong>${esc(s.name)}</strong><br>
                     ${n ? `<span class="hand${alt ? ' alt' : ''}">${esc(t('handwerte_n', { n }))}${alt ? ` · ${esc(t('handwerte_alt', { n: alt }))}` : ''}</span>` : ''}</td>
                 <td>${hatPhase ? `<span class="phase" data-phase="${esc(phase)}">${esc(t('phase.' + phase))}</span><br>
-                    <span class="empf">${esc(t('empfehlung.' + empf))}</span>` : `<span class="leer">${esc(t('keine_werte'))}</span>`}</td>
-                <td class="z">${lh === null ? '–' : `${Math.round(lh)} l/h`}</td>
-                <td class="z weg">${druck === null ? '–' : `${druck.toFixed(1)} mbar`}</td>
+                    <span class="empf">${esc(t('empfehlung.' + empf))}</span>` : `<span class="leer">${esc(t('keine_werte'))}</span>`}
+                    ${lh === null ? '' : `<span class="nur-schmal"><br>${Math.round(lh)} l/h</span>`}</td>
+                <td class="kontrolle${faellig ? ' faellig' : ''}">${lkZeit ? esc(vorZeit(t, lkZeit)) : esc(t('nie'))}
+                    ${lkZeit && lkStufe ? `<br><span class="punkt" data-stufe="${esc(lkStufe)}"></span>${esc(t('stufe.' + lkStufe))}` : ''}
+                    ${faellig ? `<br><strong>${esc(t('faellig'))}</strong>` : ''}</td>
+                <td class="z weg">${lh === null ? '–' : `${Math.round(lh)} l/h`}</td>
+                <td class="z weg2">${druck === null ? '–' : `${druck.toFixed(1)} mbar`}</td>
             </tr>`;
         }).join('');
         this.shadowRoot.innerHTML = `<style>${UEBERSICHT_STIL}</style><ha-card>
             ${titel ? `<h2>${esc(titel)}</h2>` : ''}
-            ${stoecke.length ? `<table><thead><tr><th></th><th>${esc(t('phase'))}</th><th class="z">${esc(t('wasser_lh'))}</th>
-                <th class="z weg">${esc(t('g.druck'))}</th></tr></thead><tbody>${zeilen}</tbody></table>` : `<p class="leer">${esc(t('kein_stock'))}</p>`}
+            ${stoecke.length ? `<table><thead><tr><th></th><th>${esc(t('phase'))}</th><th>${esc(t('letzte_kontrolle'))}</th><th class="z weg">${esc(t('wasser_lh'))}</th>
+                <th class="z weg2">${esc(t('g.druck'))}</th></tr></thead><tbody>${zeilen}</tbody></table>` : `<p class="leer">${esc(t('kein_stock'))}</p>`}
         </ha-card>`;
         this.shadowRoot.querySelectorAll('tr[data-id]').forEach(tr => tr.addEventListener('click', () => {
             const s = stoecke.find(x => x.entry_id === tr.dataset.id);

@@ -52,7 +52,7 @@ export const PRUEF_TEXTE = {
         'b.aus_startphase': 'Lüfter aus in der Startphase – mindestens 24 h nach Einlagerung dauernd belüften.',
         keine_befunde: 'Keine Auffälligkeiten.',
         'j.leer': 'Noch keine Kontrollen.', 'j.export': 'CSV herunterladen', 'j.loeschen': 'Löschen',
-        'j.loeschen_frage': 'Diesen Eintrag endgültig löschen?', 'j.mehr': 'Ältere laden', 'j.max': 'max. {t} °C',
+        'j.loeschen_frage': 'Diesen Eintrag endgültig löschen?', 'j.mehr': 'Ältere laden', 'j.max': 'max. {t} °C', 'j.uebernommen': 'Übernommen',
         letzte_kontrolle: 'Letzte Kontrolle', faellig: 'fällig', nie: 'noch nie'
     },
     fr: {
@@ -107,7 +107,7 @@ export const PRUEF_TEXTE = {
         'b.aus_startphase': 'Ventilateur arrêté en phase de démarrage – ventiler en continu au moins 24 h après l’engrangement.',
         keine_befunde: 'Rien de particulier.',
         'j.leer': 'Aucun contrôle pour l’instant.', 'j.export': 'Télécharger CSV', 'j.loeschen': 'Supprimer',
-        'j.loeschen_frage': 'Supprimer définitivement cette entrée ?', 'j.mehr': 'Charger les plus anciens', 'j.max': 'max. {t} °C',
+        'j.loeschen_frage': 'Supprimer définitivement cette entrée ?', 'j.mehr': 'Charger les plus anciens', 'j.max': 'max. {t} °C', 'j.uebernommen': 'Repris',
         letzte_kontrolle: 'Dernier contrôle', faellig: 'à faire', nie: 'jamais'
     },
     it: {
@@ -162,7 +162,7 @@ export const PRUEF_TEXTE = {
         'b.aus_startphase': 'Ventilatore spento nella fase iniziale – ventilare in continuo almeno 24 h dopo l’immagazzinamento.',
         keine_befunde: 'Niente di particolare.',
         'j.leer': 'Ancora nessun controllo.', 'j.export': 'Scaricare CSV', 'j.loeschen': 'Eliminare',
-        'j.loeschen_frage': 'Eliminare definitivamente questa voce?', 'j.mehr': 'Caricare i più vecchi', 'j.max': 'max. {t} °C',
+        'j.loeschen_frage': 'Eliminare definitivamente questa voce?', 'j.mehr': 'Caricare i più vecchi', 'j.max': 'max. {t} °C', 'j.uebernommen': 'Ripreso',
         letzte_kontrolle: 'Ultimo controllo', faellig: 'da fare', nie: 'mai'
     },
     en: {
@@ -217,7 +217,7 @@ export const PRUEF_TEXTE = {
         'b.aus_startphase': 'Fan off in the start phase – ventilate continuously for at least 24 h after storing.',
         keine_befunde: 'Nothing unusual.',
         'j.leer': 'No checks yet.', 'j.export': 'Download CSV', 'j.loeschen': 'Delete',
-        'j.loeschen_frage': 'Delete this entry for good?', 'j.mehr': 'Load older', 'j.max': 'max. {t} °C',
+        'j.loeschen_frage': 'Delete this entry for good?', 'j.mehr': 'Load older', 'j.max': 'max. {t} °C', 'j.uebernommen': 'Used as values',
         letzte_kontrolle: 'Last check', faellig: 'due', nie: 'never'
     }
 };

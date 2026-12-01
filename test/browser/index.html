@@ -27,7 +27,8 @@ const ost = {
   hand: { t_zuluft:'number.ost_t_zuluft_hand', rf_zuluft:'number.ost_rf_zuluft_hand', t_abluft:'number.ost_t_abluft_hand',
     rf_abluft:'number.ost_rf_abluft_hand', druck:'number.ost_druck_hand' },
   sensoren: { wasserentzug:'sensor.ost_wasserentzug', wasser_pro_m3:'sensor.ost_wasser_pro_m3', ts_schaetzung:'sensor.ost_ts', phase:'sensor.ost_phase',
-    empfehlung:'sensor.ost_empfehlung', geschwindigkeit:'sensor.ost_v', druck:'sensor.ost_druck', luftmenge:'sensor.ost_luftmenge', handwerte:'sensor.ost_handwerte' }
+    empfehlung:'sensor.ost_empfehlung', geschwindigkeit:'sensor.ost_v', druck:'sensor.ost_druck', luftmenge:'sensor.ost_luftmenge', handwerte:'sensor.ost_handwerte',
+    letzte_kontrolle:'sensor.ost_letzte_kontrolle', kontrolle_stufe:'sensor.ost_kontrolle_stufe', kontrolle_faellig:'binary_sensor.ost_kontrolle_faellig' }
 };
 for (const g of ['t_zuluft','rf_zuluft','t_abluft']) set(ost.hand[g], 'unknown', { gesetzt: null });
 set(ost.hand.rf_abluft, 80, { gesetzt: iso(2.5), gesetzt_von: 'Martin' });
@@ -47,10 +48,28 @@ for (const [g, [v, h]] of Object.entries(wh)) set(west.hand[g], v, { gesetzt: is
 set('sensor.west_handwerte', 5, { quellen: { t_aussen:'keine', rf_aussen:'keine', t_zuluft:'hand', rf_zuluft:'hand', t_abluft:'hand', rf_abluft:'hand', druck:'keine', luftmenge:'hand' }, veraltet: ['t_zuluft','rf_zuluft'], alter_h: {} });
 set('sensor.west_phase', 'start'); set('sensor.west_empfehlung', 'dauer_pflicht'); set('sensor.west_wasserentzug', 25);
 set('sensor.west_druck', 'unavailable');
+set('sensor.ost_letzte_kontrolle', iso(5), { person: 'Martin', stufe: 'gelb', max_temp: 41 });
+set('binary_sensor.ost_kontrolle_faellig', 'off');
+set('sensor.west_letzte_kontrolle', 'unknown', {});
+set('binary_sensor.west_kontrolle_faellig', 'on');
+const journal = [
+  { id: 'a1', zeit: iso(5), person: 'Martin', stufe: 'gelb', max_temp: 41, notiz: 'Mitte leicht warm',
+    kontrolle: { zuluft: { t: 22.3, rf: 51 }, messstellen: [{ name: 'Mitte', tiefe: 1.5, t: 41 }, { name: 'Rand Nord', t: 33 }],
+      sinne: { griff: ['trocken'], geruch: ['suesslich'], sicht: [] }, luefter: { betrieb: 'dauer', druck: 3.4 } },
+    befunde: [{ schritt: 'messstellen', stufe: 'gelb', text: 'b.temp_gelb', werte: { name: 'Mitte', t: '41.0' } },
+              { schritt: 'sinne', stufe: 'gelb', text: 'b.sinn.geruch.suesslich', werte: {} }], uebernommen: { druck: 3.4 } }
+];
 window.aufrufe = [];
 const hass = {
   states, language: 'de', locale: { language: 'de' },
-  callWS: async m => { window.aufrufe.push(m); if (m.type === 'drywatch/stoecke') return { stoecke: [ost, west], admin: true }; return {}; },
+  user: { name: 'Martin Test' },
+  callWS: async m => {
+    window.aufrufe.push(m);
+    if (m.type === 'drywatch/stoecke') return { stoecke: [ost, west], admin: true };
+    if (m.type === 'drywatch/journal') return { eintraege: m.entry_id === 'ost' ? journal : [], mehr: false };
+    if (m.type === 'drywatch/kontrolle_speichern') return { id: 'neu', zeit: new Date().toISOString(), ...m };
+    return {};
+  },
   callService: async (d, s, data) => { window.aufrufe.push({ d, s, data }); }
 };
 window.hass = hass;
