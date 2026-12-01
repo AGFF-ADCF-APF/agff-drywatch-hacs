@@ -6,9 +6,10 @@ Deploy, Pushes und Commits nach `~/git/CLAUDE.md`.
 
 **Einstiegspunkte**
 - `src/core/` Physik, Lager, Lüfter (reine Funktionen); `src/ui/` (Panel, Lüfterwahl), `src/card/` (Card, Übersicht), `src/grav/`
-- `custom_components/drywatch/` HA-Integration: `stock.py` (Quellen, Rechnung), `number.py` (Handwerte), `websocket.py`
-  (Card ↔ Integration), `physik.py`; `grav/` Grav-Plugin
-- `docs/plan-a.md` Entwurf und Entscheide zu 0.2.0 (Quellen, Handwerte, mehrere Stöcke)
+- `custom_components/drywatch/` HA-Integration: `stock.py` (Quellen, Rechnung), `number.py` (Handwerte), `journal.py`
+  (Kontrollen), `websocket.py` (Card ↔ Integration), `physik.py`; `grav/` Grav-Plugin
+- `docs/plan-a.md`, `docs/plan-b.md` Entscheide zu 0.2.0 (Quellen, Handwerte, Stöcke) und 0.3.0 (Werte prüfen, Journal,
+  Grenzwerte); Grenzwerte zentral in `src/core/pruefung.js` (fällig-Intervall auch in `physik.py`)
 - `test/vektoren.json` Referenzwerte für JS und Python; `scripts/`, `ha-test/`
 
 **Befehle** (Node nur im Container)
@@ -25,4 +26,4 @@ Kopien aus `agff-app-drywatch`; Wissens-Links zeigen auf apps.graswachstum.ch/dr
 - Physik und Kennlinie gibt es doppelt (JS und Python): beide gegen `vektoren.json` prüfen
 - Card im Browser prüfen ohne HA: `scripts/browser-test.sh` (Playwright, nachgebautes `hass` in `test/browser/`)
 - Kopien aus `agff-app-drywatch` laufen ohne Abgleich auseinander: Änderungen dort hier nachführen
-- Öffentliches Repo: keine Zugangsdaten
+- Öffentliches Repo: keine Zugangsdaten; Journal mit Personennamen bleibt im HA des Betriebs, Testdaten nie ins Repo

@@ -1,6 +1,6 @@
 # Plan B – «Werte prüfen» und Journal
 
-Stand 01.12.2026, Entwurf zur Freigabe durch Martin. Baut auf 0.2.0 auf (Stock, Quellen, Handwerte). Ziel-Version 0.3.0.
+Stand 01.12.2026: von Martin mit allen Vorschlägen freigegeben, umgesetzt in 0.3.0. Baut auf 0.2.0 auf.
 
 ## Ziel
 

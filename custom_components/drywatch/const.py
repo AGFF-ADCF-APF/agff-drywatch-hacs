@@ -1,7 +1,7 @@
 """Konstanten der Integration DryWatch."""
 
 DOMAIN = "drywatch"
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 CONF_HOEHE = "hoehe"
 CONF_FLAECHE = "flaeche"

@@ -1,5 +1,19 @@
 # Änderungen
 
+## 0.3.0 – 01.12.2026
+
+- **Werte prüfen:** geführte Kontrolle vor Ort in 8 Schritten (Person, Zuluft, Abluft, Stocktemperatur an Messstellen,
+  Wärmebild, Sinnesprüfung, Lüfter, Abschluss). Handmessungen werden mit den Sensoren verglichen (Toleranz 1.5 °C bzw.
+  8 %-Punkte), Stocktemperaturen nach Stufen bewertet (40 / 45 / 60 / 70 °C) und mit der letzten Kontrolle an derselben
+  Messstelle verglichen. Bei Alarm (über 70 °C, Brandgeruch, Absenkung) sofort «Feuerwehr 118 alarmieren».
+  Gemessene Werte lassen sich als Handwerte übernehmen.
+- **Journal** je Stock in Home Assistant (im Backup enthalten), mit Person, Befunden und Notiz; in der Card aufklappbar,
+  als CSV herunterladbar; Admins können Einträge löschen.
+- Neue Entitäten: «Letzte Kontrolle», «Kontrolle Stufe», «Kontrolle fällig» (nach 24 h, bei 45–60 °C oder in der
+  Startphase nach 12 h, über 60 °C nach 4 h); Ereignis `drywatch_kontrolle` für Automationen.
+- Übersicht mit Spalte «Letzte Kontrolle»; in schmalen Spalten steht der Wasserentzug unter der Phase.
+- Behoben: Ein offener Dialog in der Card schloss sich, wenn die Card ihre Stöcke neu lud.
+
 ## 0.2.0 – 01.12.2026
 
 - **Heustock als Einheit:** Ein Eintrag je Heustock mit Name, Höhe, Fläche, Lüfter und je Wert einer Quelle: Sensor, von Hand

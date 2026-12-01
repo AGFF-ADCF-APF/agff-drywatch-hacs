@@ -16,10 +16,10 @@ Ein gemeinsamer JS-Kern, zwei Wege zu den Leuten:
 ## Aufbau
 
 ```
-src/core/          Berechnung, reine Funktionen ohne DOM (physik, lager, luefter, auswertung, konfig)
+src/core/          Berechnung, reine Funktionen ohne DOM (physik, lager, luefter, auswertung, konfig, pruefung)
 src/ui/            Web Component <agff-drywatch>: Eingaben, Herkunft der Werte, Ergebnis, Wissen; Texte de/fr/it/en (rm → de)
                    <agff-luefter-wahl>: Lüfter wählen (Marken → Modelle, Suche über Marke, Modell, kW, m³/s)
-src/card/          Lovelace-Cards drywatch-card (Stock, Reiter, ⚙ Einstellungen) und drywatch-uebersicht
+src/card/          Lovelace-Cards drywatch-card (Stock, Reiter, ⚙ Einstellungen, Werte prüfen, Journal) und drywatch-uebersicht
 src/grav/          Einstieg für das Grav-Plugin
 src/daten/         Wissenstexte (Markdown) und Heulüfterliste Bund/FAT (CSV)
 custom_components/drywatch/   HA-Integration (Python): Einrichtung im UI, berechnete Sensoren, liefert die Card aus
@@ -86,8 +86,20 @@ veraltet, Druck und Luftmenge nach 7 Tagen (dann rot). Einen Sensor kann man mit
 der Handwert läuft nach 24 h ab oder wird mit **↺ Sensor** zurückgenommen (Dienst `drywatch.handwert_loeschen`).
 Handwerte darf jede angemeldete Person setzen.
 
+**Werte prüfen:** Knopf in der Card, für alle Angemeldeten. Führt vor Ort durch Zuluft und Abluft (Handmessgerät,
+Vergleich mit den Sensoren), Stocktemperatur an Messstellen (Heusonde), Wärmebild, Sinnesprüfung (Griff, Geruch, Sicht)
+und Lüfter; bewertet jeden Schritt (in Ordnung, beobachten, handeln, kritisch, Alarm) und speichert die Kontrolle mit
+Person und Notiz im **Journal** des Stocks (Ablage in `.storage`, also im HA-Backup). Gemessene Werte kann man dabei als
+Handwerte übernehmen. Grenzwerte und Begründung: `docs/plan-b.md`. Wird ein Stock gelöscht, geht sein Journal mit –
+vorher in der Card als CSV sichern.
+
+Für Erinnerungen: `binary_sensor.<stock>_kontrolle_faellig` (an nach 24 h; bei 45–60 °C oder in der Startphase nach 12 h;
+über 60 °C nach 4 h; noch nie geprüft = an) und das Ereignis `drywatch_kontrolle` (Daten: `stock`, `stufe`, `person`,
+`max_temp`), z. B. Benachrichtigung bei `stufe: alarm`.
+
 Sensoren je Stock: Wasserentzug (l/h), Wasserentzug je m³, TS-Schätzung, Phase, Empfehlung, Luftgeschwindigkeit, Druck,
-Luftmenge (Attribut `herkunft`) und *Handwerte in Gebrauch* (Attribute `quellen`, `veraltet`, `alter_h`) für Automationen.
+Luftmenge (Attribut `herkunft`), *Handwerte in Gebrauch* (Attribute `quellen`, `veraltet`, `alter_h`), *Letzte Kontrolle*
+(Person, Stufe, höchste Temperatur, nächste) und *Kontrolle Stufe*.
 Einheiten werden umgerechnet (Pa/hPa/kPa/bar → mbar, m³/h → m³/s, °F → °C).
 
 ## Grav
