@@ -1,4 +1,6 @@
 // Benutzertexte. Rätoromanisch (rm) und fehlende Schlüssel fallen auf Deutsch zurück.
+import { PRUEF_TEXTE } from './texte-pruefung.js';
+
 export const TEXTE = {
     de: {
         titel: 'DryWatch Heubelüftung',
@@ -389,6 +391,8 @@ export const TEXTE = {
         'g.luftmenge': 'Airflow'
     }
 };
+
+for (const [sp, texte] of Object.entries(PRUEF_TEXTE)) Object.assign(TEXTE[sp], texte);
 
 export function sprache(code) {
     const c = String(code || '').toLowerCase().slice(0, 2);

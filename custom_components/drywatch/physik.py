@@ -103,3 +103,19 @@ def betriebspunkt(luefter: dict | None, druck_mbar: float) -> dict:
     luftmenge = max(0.0, p1["q"] + (p2["q"] - p1["q"]) * r)
     leistung = max(0.0, p1["kw"] + (p2["kw"] - p1["kw"]) * r)
     return {"luftmenge": luftmenge, "leistung": leistung, "moeglich": luftmenge > 0}
+
+
+STUFEN = ("gruen", "gelb", "orange", "rot", "alarm")
+FAELLIG_H = {"normal": 24, "start": 12, "orange": 12, "rot": 4}  # wie src/core/pruefung.js
+
+
+def faellig_nach_h(stufe: str | None = None, max_temp: float | None = None, phase: str | None = None) -> int:
+    """Stunden bis zur nächsten Kontrolle (Port von faelligNachH)."""
+    rang = STUFEN.index(stufe) if stufe in STUFEN else 0
+    if rang >= STUFEN.index("rot") or (max_temp is not None and max_temp > 60):
+        return FAELLIG_H["rot"]
+    if rang >= STUFEN.index("orange") or (max_temp is not None and max_temp >= 45):
+        return FAELLIG_H["orange"]
+    if phase == "start":
+        return FAELLIG_H["start"]
+    return FAELLIG_H["normal"]

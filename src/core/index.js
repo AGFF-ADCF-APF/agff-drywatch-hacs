@@ -4,3 +4,4 @@ export * from './physik.js';
 export * from './lager.js';
 export * from './luefter.js';
 export * from './auswertung.js';
+export * from './pruefung.js';

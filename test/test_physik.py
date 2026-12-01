@@ -31,6 +31,11 @@ class PhysikTest(unittest.TestCase):
             self.assertAlmostEqual(r["leistung"], v["leistung"], delta=1e-5)
             self.assertEqual(r["moeglich"], v["moeglich"])
 
+    def test_faellig(self):
+        for v in VEKTOREN["faellig"]:
+            e = v["ein"]
+            self.assertEqual(physik.faellig_nach_h(e.get("stufe"), e.get("maxTemp"), e.get("phase")), v["h"], e)
+
     def test_phase_und_empfehlung(self):
         self.assertEqual(physik.ts_schaetzung(97), 55)
         self.assertEqual(physik.ts_schaetzung(85), 75)

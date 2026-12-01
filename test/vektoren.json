@@ -32,5 +32,19 @@
     {"luefter": {"pmax": 2.8, "punkte": [{"p": 2, "q": 0.01, "kw": 0.012}]}, "druck": 7.9, "luftmenge": 0, "leistung": 0, "moeglich": false},
     {"luefter": {"pmax": 2.8, "punkte": [{"p": 2, "q": 0.01, "kw": 0.012}]}, "druck": 2.8, "luftmenge": 0, "leistung": 0, "moeglich": false},
     {"luefter": {"pmax": 2.8, "punkte": [{"p": 2, "q": 0.01, "kw": 0.012}]}, "druck": 3.8, "luftmenge": 0, "leistung": 0, "moeglich": false}
+  ],
+  "_quelle_faellig": "Kontrolle fällig in Stunden nach docs/plan-b.md (Entscheid Martin 01.12.2026). Prüft JS-Kern und Python-Port.",
+  "faellig": [
+    {"ein": {}, "h": 24},
+    {"ein": {"stufe": "gelb", "maxTemp": 30, "phase": "haupt"}, "h": 24},
+    {"ein": {"phase": "start"}, "h": 12},
+    {"ein": {"stufe": "orange"}, "h": 12},
+    {"ein": {"maxTemp": 45}, "h": 12},
+    {"ein": {"maxTemp": 44.9, "phase": "lager"}, "h": 24},
+    {"ein": {"maxTemp": 60}, "h": 12},
+    {"ein": {"maxTemp": 60.1}, "h": 4},
+    {"ein": {"stufe": "rot"}, "h": 4},
+    {"ein": {"stufe": "alarm", "maxTemp": 20}, "h": 4},
+    {"ein": {"stufe": "gruen", "maxTemp": 50, "phase": "start"}, "h": 12}
   ]
 }
