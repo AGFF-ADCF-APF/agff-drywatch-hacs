@@ -73,6 +73,19 @@
           "intervall": "Interval operation",
           "aus": "Fan off"
         }
+      },
+      "letzte_kontrolle": {
+        "name": "Last check"
+      },
+      "kontrolle_stufe": {
+        "name": "Check level",
+        "state": {
+          "gruen": "Fine",
+          "gelb": "Watch",
+          "orange": "Act",
+          "rot": "Critical",
+          "alarm": "Alarm"
+        }
       }
     },
     "number": {
@@ -99,6 +112,11 @@
       },
       "hand_luftmenge": {
         "name": "Airflow (manual)"
+      }
+    },
+    "binary_sensor": {
+      "kontrolle_faellig": {
+        "name": "Check due"
       }
     }
   },

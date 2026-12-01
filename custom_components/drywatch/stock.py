@@ -18,6 +18,7 @@ from .const import (
 )
 
 if TYPE_CHECKING:
+    from .journal import Journal
     from .number import HandWert
 
 # Umrechnung von Sensor-Einheiten in die Einheit der Grösse
@@ -64,6 +65,7 @@ class Stock:
         self.entitaeten: list = []  # alle Ergebnis-Sensoren, werden nach jeder Rechnung geschrieben
         self.werte: dict[str, dict[str, Any]] = {}
         self.ergebnis: dict[str, Any] | None = None
+        self.journal: Journal | None = None
         self._abmelden: list[CALLBACK_TYPE] = []
 
     # --- Quellen -------------------------------------------------------------------------------------------------
@@ -152,6 +154,18 @@ class Stock:
             "quellen": {g: v["herkunft"] for g, v in self.werte.items()},
             "alter_h": {g: round(v["alter_h"], 2) for g, v in benutzt.items() if v.get("alter_h") is not None},
         }
+
+    def kontrolle(self) -> dict[str, Any]:
+        """Letzte Kontrolle und wann die nächste fällig ist (nie geprüft = fällig)."""
+        letzte = self.journal.letzte if self.journal else None
+        phase = self.ergebnis["phase"] if self.ergebnis else None
+        if not letzte:
+            return {"letzte": None, "faellig": True, "naechste": None, "intervall_h": None}
+        zeit = dt_util.parse_datetime(letzte["zeit"])
+        intervall = physik.faellig_nach_h(letzte.get("stufe"), letzte.get("max_temp"), phase)
+        naechste = zeit + timedelta(hours=intervall)
+        return {"letzte": letzte, "zeit": zeit, "faellig": dt_util.utcnow() >= naechste, "naechste": naechste,
+                "intervall_h": intervall}
 
     @callback
     def aktualisiere(self, *_: Any) -> None:

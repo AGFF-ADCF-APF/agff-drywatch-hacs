@@ -18,10 +18,11 @@ from .const import (
     CARD_URL, CONF_FLAECHE, CONF_HAND_START, CONF_HOEHE, CONF_LUEFTER, CONF_QUELLEN, DOMAIN, PFLICHT,
     Q_HAND, Q_KEINE, Q_SENSOR, VERSION,
 )
+from .journal import Journal
 from .stock import Stock
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS = [Platform.NUMBER, Platform.SENSOR]
+PLATFORMS = [Platform.NUMBER, Platform.SENSOR, Platform.BINARY_SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
@@ -47,6 +48,8 @@ async def _card_anmelden(hass: HomeAssistant) -> None:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await _card_anmelden(hass)
     stock = Stock(hass, entry)
+    stock.journal = Journal(hass, entry.entry_id)
+    await stock.journal.async_laden()
     entry.runtime_data = stock
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     stock.starte()
@@ -61,6 +64,11 @@ async def _neu_laden(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Stock gelöscht: sein Journal mit."""
+    await Journal(hass, entry.entry_id).async_entfernen()
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

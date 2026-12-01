@@ -48,13 +48,18 @@ ARTEN = (
     Art("luftmenge", "m³/s", 1, _wert("luftmenge"), icon="mdi:fan-chevron-up"),
     Art("handwerte", None, None, lambda s: s.handwerte()["anzahl"], icon="mdi:hand-back-right",
         kategorie=EntityCategory.DIAGNOSTIC),
+    Art("letzte_kontrolle", None, None, lambda s: s.kontrolle().get("zeit"), icon="mdi:clipboard-check-outline",
+        device_class=SensorDeviceClass.TIMESTAMP),
+    Art("kontrolle_stufe", None, None, lambda s: (s.kontrolle()["letzte"] or {}).get("stufe"), enum=physik.STUFEN,
+        icon="mdi:traffic-light"),
 )
+IMMER_DA = ("handwerte", "letzte_kontrolle", "kontrolle_stufe")  # ohne Wert «unbekannt» statt «nicht verfügbar»
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     stock: Stock = entry.runtime_data
     entities = [DrywatchSensor(stock, art) for art in ARTEN]
-    stock.entitaeten = entities
+    stock.entitaeten.extend(entities)
     add(entities)
 
 
@@ -76,12 +81,13 @@ class DrywatchSensor(SensorEntity):
             self._attr_options = list(art.enum)
         else:
             self._attr_device_class = art.device_class
-            self._attr_state_class = SensorStateClass.MEASUREMENT
+            if art.device_class != SensorDeviceClass.TIMESTAMP:
+                self._attr_state_class = SensorStateClass.MEASUREMENT
         self._attr_device_info = geraet(stock.entry)
 
     @property
     def available(self) -> bool:
-        if self._art.schluessel == "handwerte":
+        if self._art.schluessel in IMMER_DA:
             return True
         return self._art.wert(self._s) is not None
 
@@ -99,4 +105,9 @@ class DrywatchSensor(SensorEntity):
             return {"herkunft": w.get("herkunft"), "leistung_kw": w.get("leistung")}
         if self._art.schluessel == "druck":
             return {"herkunft": self._s.werte.get("druck", {}).get("herkunft")}
+        if self._art.schluessel == "letzte_kontrolle":
+            k = self._s.kontrolle()
+            letzte = k["letzte"] or {}
+            return {"person": letzte.get("person"), "stufe": letzte.get("stufe"), "max_temp": letzte.get("max_temp"),
+                    "naechste": k["naechste"].isoformat() if k["naechste"] else None}
         return None

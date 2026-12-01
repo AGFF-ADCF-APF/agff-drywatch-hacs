@@ -73,6 +73,19 @@
           "intervall": "Intervallbetrieb",
           "aus": "Lüfter aus"
         }
+      },
+      "letzte_kontrolle": {
+        "name": "Letzte Kontrolle"
+      },
+      "kontrolle_stufe": {
+        "name": "Kontrolle Stufe",
+        "state": {
+          "gruen": "In Ordnung",
+          "gelb": "Beobachten",
+          "orange": "Handeln",
+          "rot": "Kritisch",
+          "alarm": "Alarm"
+        }
       }
     },
     "number": {
@@ -99,6 +112,11 @@
       },
       "hand_luftmenge": {
         "name": "Luftmenge (Hand)"
+      }
+    },
+    "binary_sensor": {
+      "kontrolle_faellig": {
+        "name": "Kontrolle fällig"
       }
     }
   },

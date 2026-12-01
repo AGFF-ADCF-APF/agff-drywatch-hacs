@@ -317,3 +317,103 @@ async def test_card_wird_ausgeliefert(hass: HomeAssistant, hass_client) -> None:
     antwort = await client.get(CARD_URL)
     assert antwort.status == 200
     assert "drywatch-card" in await antwort.text()
+
+
+# --- Journal («Werte prüfen») -----------------------------------------------------------------------------------------
+
+def _kontrolle(entry, **mehr) -> dict:
+    return {"type": "drywatch/kontrolle_speichern", "entry_id": entry.entry_id, "person": "Test Person",
+            "kontrolle": {"messstellen": [{"name": "Mitte", "t": 47}], "sinne": {"griff": ["zaeh"]}},
+            "stufe": "orange", "max_temp": 47,
+            "befunde": [{"schritt": "messstellen", "stufe": "orange", "text": "b.temp_orange", "werte": {"name": "Mitte", "t": "47.0"}}],
+            "notiz": "Nest über Kanal Nord", **mehr}
+
+
+async def test_kontrolle_speichern_journal_und_faellig(hass: HomeAssistant, hass_ws_client,
+                                                       hass_read_only_access_token, freezer) -> None:
+    _setze(hass)
+    entry = await _einrichten(hass, _quellen(t_zuluft={"quelle": "hand"}))
+    faellig = er.async_get(hass).async_get_entity_id("binary_sensor", DOMAIN, f"{entry.entry_id}_kontrolle_faellig")
+    assert hass.states.get(faellig).state == "on"  # noch nie geprüft
+    assert _zustand(hass, entry, "letzte_kontrolle").state == "unknown"
+
+    ereignisse = []
+    hass.bus.async_listen("drywatch_kontrolle", lambda e: ereignisse.append(e.data))
+    # Nur Leserechte: Kontrolle wird gespeichert, Handwerte darf diese Person aber nicht setzen
+    nur_lesen = await hass_ws_client(hass, hass_read_only_access_token)
+    await nur_lesen.send_json({"id": 1, **_kontrolle(entry, stufe="gruen", befunde=[], uebernehmen={"t_zuluft": 30})})
+    r = await nur_lesen.receive_json()
+    assert r["success"], r
+    assert r["result"]["uebernommen"] == {} and r["result"]["nicht_uebernommen"] == ["t_zuluft"]
+    await hass.async_block_till_done()
+    assert hass.states.get(_id(hass, entry, "hand_t_zuluft", "number")).state == "unknown"
+
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, **_kontrolle(entry, uebernehmen={"t_zuluft": 21.5, "rf_abluft": 70})})
+    r = await ws.receive_json()
+    assert r["success"], r
+    await hass.async_block_till_done()
+    assert r["result"]["person"] == "Test Person"
+    assert r["result"]["uebernommen"] == {"t_zuluft": 21.5, "rf_abluft": 70}
+    assert [e["stufe"] for e in ereignisse] == ["gruen", "orange"]
+
+    # Handwert gesetzt (Hand), Sensor übersteuert (rf_abluft), mit Person aus dem Login
+    hand = hass.states.get(_id(hass, entry, "hand_t_zuluft", "number"))
+    assert float(hand.state) == 21.5
+    assert hand.attributes["gesetzt_von"]
+    assert _zustand(hass, entry, "handwerte").attributes["quellen"]["rf_abluft"] == "uebersteuert"
+
+    assert _zustand(hass, entry, "kontrolle_stufe").state == "orange"
+    lk = _zustand(hass, entry, "letzte_kontrolle")
+    assert lk.state not in ("unknown", "unavailable")
+    assert lk.attributes["person"] == "Test Person"
+    # orange → nächste nach 12 h
+    assert hass.states.get(faellig).state == "off"
+    assert hass.states.get(faellig).attributes["intervall_h"] == 12
+    freezer.tick(timedelta(hours=12, minutes=6))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(faellig).state == "on"
+
+    await nur_lesen.send_json({"id": 2, "type": "drywatch/journal", "entry_id": entry.entry_id})
+    r = await nur_lesen.receive_json()
+    assert r["success"] and len(r["result"]["eintraege"]) == 2 and r["result"]["mehr"] is False
+    eid = r["result"]["eintraege"][0]["id"]
+    assert r["result"]["eintraege"][0]["kontrolle"]["messstellen"][0]["t"] == 47
+
+    # Löschen nur für Admins
+    await nur_lesen.send_json({"id": 3, "type": "drywatch/journal_loeschen", "entry_id": entry.entry_id, "eintrag": eid})
+    r = await nur_lesen.receive_json()
+    assert not r["success"] and r["error"]["code"] == "unauthorized"
+
+
+async def test_journal_bleibt_und_geht_mit_dem_stock(hass: HomeAssistant, hass_ws_client) -> None:
+    _setze(hass)
+    entry = await _einrichten(hass)
+    ws = await hass_ws_client(hass)
+    for i in range(3):
+        await ws.send_json({"id": i + 1, **_kontrolle(entry, stufe="gruen", befunde=[], max_temp=None)})
+        assert (await ws.receive_json())["success"]
+    # Seitenweise
+    await ws.send_json({"id": 10, "type": "drywatch/journal", "entry_id": entry.entry_id, "limit": 2})
+    r = (await ws.receive_json())["result"]
+    assert len(r["eintraege"]) == 2 and r["mehr"] is True
+    # Neu laden: Journal bleibt
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    await ws.send_json({"id": 11, "type": "drywatch/journal", "entry_id": entry.entry_id})
+    r = (await ws.receive_json())["result"]
+    assert len(r["eintraege"]) == 3
+    # Admin löscht einen Eintrag
+    await ws.send_json({"id": 12, "type": "drywatch/journal_loeschen", "entry_id": entry.entry_id, "eintrag": r["eintraege"][0]["id"]})
+    assert (await ws.receive_json())["success"]
+    # Ungültige Stufe wird abgewiesen
+    await ws.send_json({"id": 13, **_kontrolle(entry, stufe="lila")})
+    assert not (await ws.receive_json())["success"]
+    # Stock entfernen → Journal weg
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    from custom_components.drywatch.journal import Journal
+    j = Journal(hass, entry.entry_id)
+    await j.async_laden()
+    assert j.eintraege == []
