@@ -10,6 +10,7 @@ export const STIL = `
     --dw-akzent: var(--primary-color, #3d7a2a);
     --dw-gruen: #2e7d32; --dw-gelb: #b7791f; --dw-rot: #c62828;
     --dw-blau: #1565c0; --dw-amber: #b45309; --dw-lime: #4d7c0f; --dw-emerald: #047857;
+    --dw-hand: #c2410c; --dw-hand-grund: #fff4ec;
     display: block;
     color: var(--dw-text);
     font: 16px/1.45 var(--paper-font-body1_-_font-family, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
@@ -25,9 +26,11 @@ export const STIL = `
         --dw-akzent: var(--primary-color, #7cc160);
         --dw-gruen: #66bb6a; --dw-gelb: #f6c453; --dw-rot: #ef6b6b;
         --dw-blau: #64b5f6; --dw-amber: #f59e0b; --dw-lime: #a3d24a; --dw-emerald: #34d399;
+        --dw-hand: #ea580c; --dw-hand-grund: #3a2416;
     }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 .dw { display: grid; gap: 12px; }
 header h2 { margin: 0; font-size: 1.25rem; }
 header p { margin: 2px 0 0; color: var(--dw-text2); font-size: .9rem; }
@@ -68,11 +71,32 @@ legend { font-weight: 700; padding: 0 4px; }
 .raster { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; }
 .feld { display: grid; gap: 2px; min-width: 0; }
 .lbl { font-size: .8rem; color: var(--dw-text2); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.sensor { font-size: .7rem; font-weight: 700; color: var(--dw-akzent); border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; }
+/* Herkunft der Werte: Sensor blau, Hand orange, veraltet rot, aus Kennlinie grün; Handwerte sind eine Fehlerquelle
+   und sollen auffallen */
+.tag { font-size: .7rem; font-weight: 700; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; }
+.feld[data-art="sensor"] .tag { color: var(--dw-blau); }
+.feld[data-art="hand"] .tag, .feld[data-art="uebersteuert"] .tag { color: #fff; background: var(--dw-hand); border-color: var(--dw-hand); }
+.feld.veraltet .tag { background: var(--dw-rot); border-color: var(--dw-rot); }
+.feld[data-art="kennlinie"] .tag { color: var(--dw-emerald); }
+.feld[data-art="keine"] .tag { color: var(--dw-text2); }
+.feld[data-art="sensor"] input, .feld[data-art="kennlinie"] input { border-style: dashed; background: transparent; }
+.feld[data-art="hand"] input, .feld[data-art="uebersteuert"] input { border: 2px solid var(--dw-hand); background: var(--dw-hand-grund); }
+.feld.veraltet input { border-color: var(--dw-rot); }
+.aktion { display: flex; gap: 6px; align-items: center; justify-content: space-between; font-size: .75rem; color: var(--dw-text2); }
+.aktion .sensorwert { text-decoration: line-through; }
+.knopf { font: inherit; font-size: .85rem; min-height: 36px; padding: 4px 10px; border-radius: 8px; cursor: pointer;
+         border: 1px solid var(--dw-rand); background: var(--dw-flaeche); color: var(--dw-text); }
+.knopf:focus-visible { outline: 2px solid var(--dw-akzent); outline-offset: 1px; }
+.klein-knopf { font-size: .75rem; min-height: 32px; padding: 2px 8px; }
+.band { margin: 10px 0 0; padding: 6px 8px; border-radius: 6px; font-size: .9rem; font-weight: 700;
+        color: #fff; background: var(--dw-hand); }
+.band[data-veraltet="ja"] { background: var(--dw-rot); }
+.luefter { margin-top: 10px; display: grid; gap: 6px; }
+.luefter-zeile { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+#luefterName { font-weight: 700; flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
 input { font: inherit; font-size: 16px; width: 100%; min-height: 44px; padding: 8px 10px; border-radius: 8px;
         border: 1px solid var(--dw-rand); background: var(--dw-flaeche); color: var(--dw-text); font-variant-numeric: tabular-nums; }
 input:focus { outline: 2px solid var(--dw-akzent); outline-offset: 1px; }
-.vom-sensor input { border-style: dashed; background: transparent; }
 
 .wissen details { border-top: 1px solid var(--dw-rand); }
 .wissen summary { cursor: pointer; padding: 12px 0; font-weight: 700; min-height: 44px; }
@@ -89,7 +113,7 @@ input:focus { outline: 2px solid var(--dw-akzent); outline-offset: 1px; }
 input[type="search"] { margin-bottom: 4px; }
 
 @container (min-width: 600px) {
-    .klima { grid-template-columns: repeat(3, 1fr); }
-    .raster { grid-template-columns: repeat(3, 1fr); }
+    .klima { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+    .raster { grid-template-columns: repeat(4, 1fr); }
 }
 `;

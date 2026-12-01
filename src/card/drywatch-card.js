@@ -1,88 +1,503 @@
-// Lovelace-Card für Home Assistant. Wird von der Integration custom_components/drywatch als Frontend-Modul geladen.
+// Lovelace-Cards für Home Assistant, geladen von der Integration custom_components/drywatch.
 //
 // type: custom:drywatch-card
-// entities:                      # alle optional; fehlende Werte gibt man in der Card von Hand ein
-//   t_aussen: sensor.aussen_temperatur
-//   rf_aussen: sensor.aussen_feuchte
-//   t_zuluft: sensor.zuluft_temperatur
-//   rf_zuluft: sensor.zuluft_feuchte
-//   t_abluft: sensor.heustock_temperatur
-//   rf_abluft: sensor.heustock_feuchte
-//   luftmenge: sensor.luefter_luftmenge   # m³/s
-// hoehe: 600        # m ü. M.
-// flaeche: 100      # m²
-// wissen: true      # Hintergrundwissen anzeigen
+// stock: Heustock Ost      # Name oder Eintrag-ID; ohne Angabe: der einzige Stock, bei mehreren alle als Reiter
+// ansicht: tabs            # alle Stöcke als Reiter
+// wissen: false            # Hintergrundwissen ausblenden
+//
+// type: custom:drywatch-uebersicht   # eine Zeile je Stock
+//
+// Die Card liest Stöcke und Quellen über den WebSocket-Befehl drywatch/stoecke, Werte aus den Zuständen in HA und
+// schreibt Handwerte mit number.set_value bzw. drywatch.handwert_loeschen. Einstellungen (⚙) nur für Admins.
 import '../ui/drywatch-panel.js';
+import '../ui/luefter-wahl.js';
+import { luefterZeile } from '../ui/luefter-wahl.js';
+import { uebersetzer } from '../ui/texte.js';
 
-const ZUORDNUNG = {
-    t_aussen: 't1', rf_aussen: 'h1',
-    t_zuluft: 't2', rf_zuluft: 'h2',
-    t_abluft: 't3', rf_abluft: 'h3',
-    luftmenge: 'luftmenge'
+// Grössen der Integration → Schlüssel im Panel, erlaubte Quellen
+const GROESSEN = {
+    t_aussen: { kern: 't1', quellen: ['sensor', 'hand', 'keine'] },
+    rf_aussen: { kern: 'h1', quellen: ['sensor', 'hand', 'keine'] },
+    t_zuluft: { kern: 't2', quellen: ['sensor', 'hand'] },
+    rf_zuluft: { kern: 'h2', quellen: ['sensor', 'hand'] },
+    t_abluft: { kern: 't3', quellen: ['sensor', 'hand'] },
+    rf_abluft: { kern: 'h3', quellen: ['sensor', 'hand'] },
+    druck: { kern: 'druckMbar', quellen: ['sensor', 'hand', 'keine'] },
+    luftmenge: { kern: 'luftmenge', quellen: ['sensor', 'hand', 'kennlinie', 'keine'] }
 };
+const KERN_ZU_G = Object.fromEntries(Object.entries(GROESSEN).map(([g, d]) => [d.kern, g]));
+const EINRICHTEN = '/config/integrations/integration/drywatch';
+const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const zahl = s => (s && !['unknown', 'unavailable', ''].includes(s.state) && Number.isFinite(+s.state) ? +s.state : null);
 
-class DrywatchCard extends HTMLElement {
-    setConfig(config) {
-        if (!config || typeof config !== 'object') throw new Error('drywatch-card: Konfiguration fehlt');
-        const unbekannt = Object.keys(config.entities || {}).filter(k => !(k in ZUORDNUNG));
-        if (unbekannt.length) throw new Error(`drywatch-card: unbekannte Einträge unter entities: ${unbekannt.join(', ')}`);
-        this._config = config;
-        this._baue();
+function temperatur(v, einheit) {
+    if (einheit === '°F') return (v - 32) * 5 / 9;
+    if (einheit === 'K') return v - 273.15;
+    return v;
+}
+
+/** Wert eines Quellsensors (Temperatur, Feuchte) in °C bzw. % */
+function sensorWert(hass, g, entity) {
+    const s = hass.states[entity];
+    const v = zahl(s);
+    if (v === null) return null;
+    return g.startsWith('t_') ? temperatur(v, s.attributes?.unit_of_measurement) : v;
+}
+
+function navigiere(pfad) {
+    history.pushState(null, '', pfad);
+    window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } }));
+}
+
+/** Gemeinsam für beide Cards: Stöcke über WebSocket holen (gedrosselt), Sprache, Texte */
+class Basis extends HTMLElement {
+    constructor() {
+        super();
+        this.attachShadow({ mode: 'open' });
+        this._stoecke = null;
+        this._admin = false;
+        this._holtSeit = 0;
     }
 
-    _baue() {
-        const c = this._config;
-        this.innerHTML = '';
-        const karte = document.createElement('ha-card');
-        karte.style.padding = '12px';
-        const panel = document.createElement('agff-drywatch');
-        panel.setAttribute('speicher', 'drywatch-card:' + (c.speicher || 'standard'));
-        if (c.hoehe != null) panel.setAttribute('hoehe', c.hoehe);
-        if (c.flaeche != null) panel.setAttribute('flaeche', c.flaeche);
-        if (c.datei_basis) panel.setAttribute('datei-basis', c.datei_basis);
-        if (c.wissen === false) panel.setAttribute('ohne-wissen', '');
-        if (this._sprache) panel.setAttribute('sprache', this._sprache);
-        karte.appendChild(panel);
-        this.appendChild(karte);
-        this._panel = panel;
-        if (this._hass) this.hass = this._hass;
+    get t() {
+        return uebersetzer(this._hass?.locale?.language || this._hass?.language || 'de');
     }
 
-    set hass(hass) {
-        this._hass = hass;
-        if (!this._panel) return;
-        const sprache = hass.locale?.language || hass.language;
-        if (sprache && sprache !== this._sprache) {
-            this._sprache = sprache;
-            this._panel.setAttribute('sprache', sprache);
+    async _hole(sofort = false) {
+        if (!this._hass) return;
+        const jetzt = Date.now();
+        if (!sofort && jetzt - this._holtSeit < 5000) return;
+        this._holtSeit = jetzt;
+        try {
+            const r = await this._hass.callWS({ type: 'drywatch/stoecke' });
+            this._stoecke = r.stoecke;
+            this._admin = r.admin;
+        } catch (e) {
+            this._stoecke = [];
+            this._fehler = e?.message || String(e);
         }
-        const werte = {};
-        for (const [schluessel, entity] of Object.entries(this._config.entities || {})) {
-            const s = hass.states[entity];
-            if (!s || s.state === 'unavailable' || s.state === 'unknown') continue;
-            let v = parseFloat(s.state);
-            if (schluessel === 'luftmenge' && s.attributes?.unit_of_measurement === 'm³/h') v /= 3600;
-            werte[ZUORDNUNG[schluessel]] = v;
-        }
-        this._panel.sensorWerte = werte;
+        this._zeichne();
+    }
+
+    /** Fehlt eine Entität eines Stocks (z. B. nach Neuladen), neu holen */
+    _pruefeEntitaeten(stock) {
+        if (!stock.geladen) return;
+        const fehlt = [...Object.values(stock.hand), ...Object.values(stock.sensoren)].some(e => !this._hass.states[e]);
+        if (fehlt) this._hole();
     }
 
     getCardSize() {
         return 8;
     }
+}
 
-    static getStubConfig() {
-        return { hoehe: 600, flaeche: 100, entities: {} };
+const CARD_STIL = `
+:host { display: block; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+ha-card { padding: 12px; }
+.kopf { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.reiter { display: flex; gap: 4px; flex-wrap: wrap; flex: 1 1 auto; min-width: 0; }
+.reiter button { font: inherit; min-height: 40px; padding: 6px 12px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--divider-color, #d6ddd2); background: transparent; color: var(--primary-text-color); }
+.reiter button[aria-selected="true"] { background: var(--primary-color, #3d7a2a); color: var(--text-primary-color, #fff);
+    border-color: var(--primary-color, #3d7a2a); font-weight: 700; }
+.name { font-weight: 700; flex: 1 1 auto; }
+.zahnrad { font: inherit; font-size: 1.2rem; min-width: 44px; min-height: 44px; border-radius: 50%; cursor: pointer;
+    border: 1px solid var(--divider-color, #d6ddd2); background: transparent; color: var(--primary-text-color); }
+.leer { padding: 8px 0; display: grid; gap: 10px; justify-items: start; }
+.knopf { font: inherit; min-height: 44px; padding: 8px 14px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--divider-color, #d6ddd2); background: var(--secondary-background-color, #f3f6f1);
+    color: var(--primary-text-color); }
+.knopf.haupt { background: var(--primary-color, #3d7a2a); color: var(--text-primary-color, #fff); border-color: transparent; font-weight: 700; }
+dialog { border: 0; border-radius: 16px; padding: 0; width: min(640px, calc(100vw - 16px)); max-height: calc(100vh - 32px);
+    background: var(--card-background-color, #fff); color: var(--primary-text-color); }
+dialog::backdrop { background: rgba(0, 0, 0, .45); }
+.modal { display: grid; grid-template-rows: auto 1fr auto; max-height: calc(100vh - 32px); }
+.modal header, .modal footer { padding: 12px 16px; display: flex; gap: 8px; align-items: center; }
+.modal header { border-bottom: 1px solid var(--divider-color, #d6ddd2); justify-content: space-between; }
+.modal header h2 { margin: 0; font-size: 1.15rem; }
+.modal footer { border-top: 1px solid var(--divider-color, #d6ddd2); justify-content: flex-end; flex-wrap: wrap; }
+.modal footer .links { margin-right: auto; }
+.inhalt { overflow-y: auto; padding: 12px 16px; display: grid; gap: 14px; }
+.raster { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; }
+label.f { display: grid; gap: 2px; font-size: .8rem; color: var(--secondary-text-color); min-width: 0; }
+input, select { font: inherit; font-size: 16px; min-height: 44px; width: 100%; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid var(--divider-color, #d6ddd2); background: var(--secondary-background-color, #f3f6f1);
+    color: var(--primary-text-color); min-width: 0; }
+h3 { margin: 0; font-size: 1rem; }
+.quelle { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: end;
+    border-top: 1px solid var(--divider-color, #d6ddd2); padding-top: 8px; }
+.quelle .gname { grid-column: 1 / -1; font-weight: 700; font-size: .9rem; }
+.alle { display: flex; gap: 6px; align-items: center; font-size: .85rem; }
+.alle input { width: auto; min-height: 0; }
+.luefter-info { font-size: .85rem; color: var(--secondary-text-color); overflow-wrap: anywhere; }
+.fehler { color: var(--error-color, #c62828); font-weight: 700; }
+@media (max-width: 480px) { .quelle { grid-template-columns: 1fr; } .raster { grid-template-columns: 1fr; } }
+`;
+
+class DrywatchCard extends Basis {
+    setConfig(config) {
+        if (!config || typeof config !== 'object') throw new Error('drywatch-card: Konfiguration fehlt');
+        if (config.entities) throw new Error('drywatch-card: «entities» gibt es nicht mehr. Sensoren wählt man jetzt im Heustock (⚙ in der Card). Statt entities: «stock: <Name>».');
+        this._config = config;
+        this._auswahl = null;
+        this._gebaut = false;
+        if (this._hass) this._zeichne();
+    }
+
+    set hass(hass) {
+        const erstes = !this._hass;
+        this._hass = hass;
+        if (erstes || this._stoecke === null) { this._hole(true); return; }
+        this._aktualisiere();
+    }
+
+    // --- Auswahl der Stöcke ------------------------------------------------------------------------------------------
+
+    _sichtbare() {
+        const alle = this._stoecke || [];
+        const c = this._config;
+        if (c.ansicht === 'tabs' || (!c.stock && alle.length > 1)) return alle;
+        if (!c.stock) return alle.slice(0, 1);
+        return alle.filter(s => s.entry_id === c.stock || s.name.toLowerCase() === String(c.stock).toLowerCase());
+    }
+
+    _aktueller() {
+        const sichtbar = this._sichtbare();
+        return sichtbar.find(s => s.entry_id === this._auswahl) || sichtbar[0] || null;
+    }
+
+    // --- Zeichnen ----------------------------------------------------------------------------------------------------
+
+    _zeichne() {
+        if (!this._config || !this._hass) return;
+        const t = this.t;
+        const sichtbar = this._sichtbare();
+        const stock = this._aktueller();
+        if (this._stoecke === null) {
+            this.shadowRoot.innerHTML = `<style>${CARD_STIL}</style><ha-card><p>${esc(t('laedt'))}</p></ha-card>`;
+            this._gebaut = false;
+            return;
+        }
+        if (!stock) {
+            const text = this._config.stock && this._stoecke.length ? t('stock_unbekannt', { s: this._config.stock }) : t('kein_stock');
+            this.shadowRoot.innerHTML = `<style>${CARD_STIL}</style><ha-card><div class="leer"><p>${esc(text)}</p>
+                ${this._admin ? `<button class="knopf haupt" id="einrichten">${esc(t('stock_einrichten'))}</button>` : ''}</div></ha-card>`;
+            this.shadowRoot.getElementById('einrichten')?.addEventListener('click', () => navigiere(EINRICHTEN));
+            this._gebaut = false;
+            return;
+        }
+        this._auswahl = stock.entry_id;
+        const reiter = sichtbar.length > 1
+            ? `<div class="reiter" role="tablist">${sichtbar.map(s => `<button role="tab" data-id="${esc(s.entry_id)}"
+                aria-selected="${s.entry_id === stock.entry_id}">${esc(s.name)}</button>`).join('')}</div>`
+            : `<div class="name">${esc(stock.name)}</div>`;
+        this.shadowRoot.innerHTML = `<style>${CARD_STIL}</style><ha-card>
+            <div class="kopf">${reiter}
+                ${this._admin ? `<button class="zahnrad" id="zahnrad" title="${esc(t('einstellungen'))}" aria-label="${esc(t('einstellungen'))}">⚙</button>` : ''}
+            </div>
+            <agff-drywatch modus="ha" sprache="${esc(this._hass.locale?.language || this._hass.language || 'de')}"
+                ${this._config.wissen === false ? 'ohne-wissen' : ''}
+                ${this._config.datei_basis ? `datei-basis="${esc(this._config.datei_basis)}"` : ''}></agff-drywatch>
+            <dialog id="modal"></dialog>
+        </ha-card>`;
+        const $ = id => this.shadowRoot.getElementById(id);
+        this.shadowRoot.querySelectorAll('.reiter button').forEach(b => b.addEventListener('click', () => {
+            this._auswahl = b.dataset.id;
+            this._zeichne();
+        }));
+        $('zahnrad')?.addEventListener('click', () => this._oeffneEinstellungen());
+        const panel = this.shadowRoot.querySelector('agff-drywatch');
+        panel.addEventListener('drywatch-handwert', e => this._setzeHandwert(e.detail.k, e.detail.wert));
+        panel.addEventListener('drywatch-handwert-loeschen', e => this._loescheHandwert(e.detail.k));
+        this._panel = panel;
+        this._zuletzt = null;
+        this._gebaut = true;
+        this._aktualisiere();
+    }
+
+    /** Werte und Herkunft aus den Zuständen in HA an das Panel geben */
+    _aktualisiere() {
+        if (!this._gebaut) { this._zeichne(); return; }
+        const stock = this._aktueller();
+        if (!stock) return;
+        this._pruefeEntitaeten(stock);
+        const hass = this._hass;
+        const hw = hass.states[stock.sensoren.handwerte];
+        const herkunftServer = hw?.attributes?.quellen || {};
+        const veraltet = new Set(hw?.attributes?.veraltet || []);
+        const werte = { hoehe: stock.hoehe, flaeche: stock.flaeche };
+        const quellen = {};
+        const jetzt = Date.now();
+        for (const [g, d] of Object.entries(GROESSEN)) {
+            const q = stock.quellen[g]?.quelle || 'keine';
+            const art = herkunftServer[g] || q;
+            const hand = hass.states[stock.hand[g]];
+            const gesetzt = hand?.attributes?.gesetzt ? Date.parse(hand.attributes.gesetzt) : NaN;
+            // auf Minuten gerundet, damit nicht jede Sekunde neu gezeichnet wird
+            const alter_h = Number.isFinite(gesetzt) ? Math.floor((jetzt - gesetzt) / 60000) / 60 : null;
+            let wert = null;
+            if (art === 'hand' || art === 'uebersteuert') wert = zahl(hand);
+            else if (art === 'sensor') wert = g === 'druck' || g === 'luftmenge'
+                ? zahl(hass.states[stock.sensoren[g]]) : sensorWert(hass, g, stock.quellen[g].entity);
+            else if (art === 'kennlinie') wert = zahl(hass.states[stock.sensoren.luftmenge]);
+            werte[d.kern] = wert;
+            quellen[d.kern] = {
+                art, alter_h, veraltet: veraltet.has(g),
+                sensor_wert: art === 'uebersteuert' ? sensorWert(hass, g, stock.quellen[g].entity) : null
+            };
+        }
+        // Nur neu zeichnen, wenn sich etwas geändert hat (hass kommt bei jeder Zustandsänderung in HA)
+        const daten = { werte, quellen, luefter: stock.luefter };
+        const schluessel = JSON.stringify(daten);
+        if (schluessel === this._zuletzt) return;
+        this._zuletzt = schluessel;
+        this._panel.setze(daten);
+    }
+
+    async _setzeHandwert(kern, wert) {
+        const stock = this._aktueller();
+        const entity = stock?.hand[KERN_ZU_G[kern]];
+        if (!entity) return;
+        await this._hass.callService('number', 'set_value', { entity_id: entity, value: wert });
+    }
+
+    async _loescheHandwert(kern) {
+        const stock = this._aktueller();
+        const entity = stock?.hand[KERN_ZU_G[kern]];
+        if (!entity) return;
+        await this._hass.callService('drywatch', 'handwert_loeschen', { entity_id: entity });
+    }
+
+    // --- Einstellungen (Modal) ------------------------------------------------------------------------------------------
+
+    _sensorListe(g, alle) {
+        const passt = s => {
+            const a = s.attributes || {};
+            if (alle) return true;
+            if (g.startsWith('t_')) return a.device_class === 'temperature';
+            if (g.startsWith('rf_')) return a.device_class === 'humidity';
+            if (g === 'druck') return ['pressure', 'atmospheric_pressure'].includes(a.device_class) || ['Pa', 'hPa', 'kPa', 'mbar', 'bar'].includes(a.unit_of_measurement);
+            return a.device_class === 'volume_flow_rate' || /^(m³|L|ft³)\//.test(a.unit_of_measurement || '');
+        };
+        const eigene = new Set(Object.values(this._aktueller()?.sensoren || {}));
+        return Object.values(this._hass.states)
+            .filter(s => s.entity_id.startsWith('sensor.') && !eigene.has(s.entity_id) && passt(s))
+            .map(s => ({ id: s.entity_id, name: s.attributes?.friendly_name || s.entity_id, einheit: s.attributes?.unit_of_measurement || '' }))
+            .sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    _oeffneEinstellungen() {
+        const stock = this._aktueller();
+        if (!stock) return;
+        this._entwurf = {
+            name: stock.name, hoehe: stock.hoehe, flaeche: stock.flaeche,
+            quellen: JSON.parse(JSON.stringify(stock.quellen)), luefter: stock.luefter, alle: {}, wahl: false
+        };
+        this._zeichneModal();
+        this.shadowRoot.getElementById('modal').showModal();
+    }
+
+    _zeichneModal(fehler = '') {
+        const t = this.t;
+        const e = this._entwurf;
+        const modal = this.shadowRoot.getElementById('modal');
+        const option = (wert, text, gewaehlt) => `<option value="${esc(wert)}"${gewaehlt ? ' selected' : ''}>${esc(text)}</option>`;
+        const zeilen = Object.entries(GROESSEN).map(([g, d]) => {
+            const q = e.quellen[g] || { quelle: 'hand' };
+            const sensoren = this._sensorListe(g, e.alle[g]);
+            if (q.entity && !sensoren.some(s => s.id === q.entity)) sensoren.unshift({ id: q.entity, name: q.entity, einheit: '' });
+            const sensorWahl = q.quelle === 'sensor' ? `<label class="f">${esc(t('q.sensor'))}
+                <select data-sensor="${g}">${option('', t('sensor_waehlen'), !q.entity)}
+                ${sensoren.map(s => option(s.id, `${s.name}${s.einheit ? ` (${s.einheit})` : ''}`, s.id === q.entity)).join('')}</select></label>
+                <label class="alle" style="grid-column: 1 / -1"><input type="checkbox" data-alle="${g}"${e.alle[g] ? ' checked' : ''}>${esc(t('alle_sensoren'))}</label>` : '<span></span>';
+            return `<div class="quelle"><div class="gname">${esc(t('g.' + g))}</div>
+                <label class="f">${esc(t('quelle'))}<select data-quelle="${g}">
+                    ${d.quellen.map(x => option(x, t('q.' + x), x === q.quelle)).join('')}</select></label>
+                ${sensorWahl}</div>`;
+        }).join('');
+        const l = e.luefter;
+        modal.innerHTML = `<form class="modal" method="dialog">
+            <header><h2>${esc(t('einstellungen'))}</h2><button type="button" class="knopf" data-zu>${esc(t('schliessen'))}</button></header>
+            <div class="inhalt">
+                <label class="f">${esc(t('name'))}<input id="m-name" value="${esc(e.name)}" maxlength="60" required></label>
+                <div class="raster">
+                    <label class="f">${esc(t('hoehe'))}<input id="m-hoehe" type="number" inputmode="decimal" min="0" max="3000" step="10" value="${esc(e.hoehe)}"></label>
+                    <label class="f">${esc(t('flaeche'))}<input id="m-flaeche" type="number" inputmode="decimal" min="1" max="2000" step="1" value="${esc(e.flaeche)}"></label>
+                </div>
+                <h3>${esc(t('quellen'))}</h3>
+                ${zeilen}
+                <h3>${esc(t('luefter'))}</h3>
+                <div>${l ? `<div><strong>${esc(`${l.marke ?? ''} ${l.modell || l.name}`.trim())}</strong></div>
+                    <div class="luefter-info">${esc(l.punkte ? luefterZeile({ kw: NaN, rpm: NaN, ...l }, t) : '')}</div>` : esc(t('luefter_keiner'))}</div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                    <button type="button" class="knopf" id="m-wahl">${esc(l ? t('luefter_aendern') : t('luefter_waehlen'))}</button>
+                    ${l ? `<button type="button" class="knopf" id="m-weg">${esc(t('luefter_entfernen'))}</button>` : ''}
+                </div>
+                <agff-luefter-wahl id="m-luefter" sprache="${esc(this._hass.locale?.language || 'de')}" ${e.wahl ? '' : 'hidden'}></agff-luefter-wahl>
+                ${fehler ? `<p class="fehler">${esc(fehler)}</p>` : ''}
+            </div>
+            <footer>
+                <button type="button" class="knopf links" id="m-neu">${esc(t('weiterer_stock'))}</button>
+                <button type="button" class="knopf" data-zu>${esc(t('abbrechen'))}</button>
+                <button type="submit" class="knopf haupt" id="m-speichern">${esc(t('speichern'))}</button>
+            </footer>
+        </form>`;
+        const $ = id => modal.querySelector('#' + id);
+        const merke = () => {
+            e.name = $('m-name').value.trim();
+            e.hoehe = parseFloat($('m-hoehe').value);
+            e.flaeche = parseFloat($('m-flaeche').value);
+        };
+        modal.querySelectorAll('[data-zu]').forEach(b => b.addEventListener('click', () => modal.close()));
+        modal.querySelectorAll('select[data-quelle]').forEach(s => s.addEventListener('change', () => {
+            merke();
+            const g = s.dataset.quelle;
+            e.quellen[g] = { quelle: s.value, ...(s.value === 'sensor' && e.quellen[g]?.entity ? { entity: e.quellen[g].entity } : {}) };
+            this._zeichneModal();
+        }));
+        modal.querySelectorAll('select[data-sensor]').forEach(s => s.addEventListener('change', () => {
+            e.quellen[s.dataset.sensor] = { quelle: 'sensor', entity: s.value };
+        }));
+        modal.querySelectorAll('input[data-alle]').forEach(c => c.addEventListener('change', () => {
+            merke();
+            e.alle[c.dataset.alle] = c.checked;
+            this._zeichneModal();
+        }));
+        $('m-wahl').addEventListener('click', () => {
+            merke();
+            e.wahl = !e.wahl;
+            this._zeichneModal();
+            if (e.wahl) $('m-luefter').focus();
+        });
+        $('m-weg')?.addEventListener('click', () => { merke(); e.luefter = null; this._zeichneModal(); });
+        $('m-luefter').addEventListener('luefter-gewaehlt', ev => { merke(); e.luefter = ev.detail; e.wahl = false; this._zeichneModal(); });
+        $('m-neu').addEventListener('click', () => { modal.close(); navigiere(EINRICHTEN); });
+        modal.querySelector('form').addEventListener('submit', ev => { ev.preventDefault(); merke(); this._speichere(); });
+    }
+
+    async _speichere() {
+        const t = this.t;
+        const e = this._entwurf;
+        const fehlend = Object.entries(e.quellen).find(([, q]) => q.quelle === 'sensor' && !q.entity);
+        if (fehlend) { this._zeichneModal(t('fehler_sensor', { g: t('g.' + fehlend[0]) })); return; }
+        const stock = this._aktueller();
+        const quellen = Object.fromEntries(Object.entries(e.quellen).map(([g, q]) =>
+            [g, q.quelle === 'sensor' ? { quelle: 'sensor', entity: q.entity } : { quelle: q.quelle }]));
+        try {
+            await this._hass.callWS({
+                type: 'drywatch/stock_aendern', entry_id: stock.entry_id, name: e.name || stock.name,
+                hoehe: Number.isFinite(e.hoehe) ? e.hoehe : stock.hoehe,
+                flaeche: Number.isFinite(e.flaeche) && e.flaeche >= 1 ? e.flaeche : stock.flaeche,
+                quellen,
+                luefter: e.luefter ? { name: e.luefter.name, marke: e.luefter.marke, kw: Number.isFinite(e.luefter.kw) ? e.luefter.kw : null,
+                    pmax: e.luefter.pmax, punkte: e.luefter.punkte, ...(e.luefter.modell ? { modell: e.luefter.modell } : {}) } : null
+            });
+        } catch (fehler) {
+            this._zeichneModal(t('fehler_speichern', { f: fehler?.message || String(fehler) }));
+            return;
+        }
+        this.shadowRoot.getElementById('modal').close();
+        // Die Integration lädt den Stock neu; danach Entitäten und Quellen neu holen
+        setTimeout(() => this._hole(true), 1500);
+    }
+}
+
+// --- Übersicht -------------------------------------------------------------------------------------------------------
+
+const UEBERSICHT_STIL = `
+:host { display: block; }
+* { box-sizing: border-box; }
+ha-card { padding: 12px; }
+h2 { margin: 0 0 8px; font-size: 1.1rem; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 8px 6px; border-top: 1px solid var(--divider-color, #d6ddd2); vertical-align: top; }
+th { font-size: .75rem; color: var(--secondary-text-color); font-weight: 400; border-top: 0; }
+td.z { text-align: right; white-space: nowrap; }
+tr[data-id] { cursor: pointer; }
+.phase { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .8rem; font-weight: 700; color: #fff;
+    background: var(--primary-color, #3d7a2a); white-space: nowrap; }
+.phase[data-phase="start"] { background: #1565c0; } .phase[data-phase="haupt"] { background: #b45309; }
+.phase[data-phase="end"] { background: #4d7c0f; } .phase[data-phase="lager"] { background: #047857; }
+.empf { font-size: .85rem; color: var(--secondary-text-color); }
+.hand { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: .75rem; font-weight: 700; color: #fff; background: #c2410c; margin-top: 2px; }
+.hand.alt { background: var(--error-color, #c62828); }
+.leer { color: var(--secondary-text-color); }
+@media (max-width: 420px) { .weg { display: none; } }
+`;
+
+class DrywatchUebersicht extends Basis {
+    setConfig(config) {
+        this._config = config || {};
+        if (this._hass) this._zeichne();
+    }
+
+    set hass(hass) {
+        const erstes = !this._hass;
+        this._hass = hass;
+        if (erstes) { this._hole(true); return; }
+        this._zeichne();
+    }
+
+    _zeichne() {
+        if (!this._hass || !this._config) return;
+        const t = this.t;
+        const hass = this._hass;
+        const stoecke = this._stoecke;
+        const titel = this._config.titel ?? t('stoecke');
+        if (!stoecke) {
+            this.shadowRoot.innerHTML = `<style>${UEBERSICHT_STIL}</style><ha-card><p>${esc(t('laedt'))}</p></ha-card>`;
+            return;
+        }
+        const zeilen = stoecke.map(s => {
+            this._pruefeEntitaeten(s);
+            const st = k => hass.states[s.sensoren[k]];
+            const phase = st('phase')?.state;
+            const empf = st('empfehlung')?.state;
+            const lh = zahl(st('wasserentzug'));
+            const druck = zahl(st('druck'));
+            const hw = st('handwerte');
+            const n = zahl(hw) || 0;
+            const alt = (hw?.attributes?.veraltet || []).length;
+            const hatPhase = phase && !['unknown', 'unavailable'].includes(phase);
+            return `<tr data-id="${esc(s.entry_id)}">
+                <td><strong>${esc(s.name)}</strong><br>
+                    ${n ? `<span class="hand${alt ? ' alt' : ''}">${esc(t('handwerte_n', { n }))}${alt ? ` · ${esc(t('handwerte_alt', { n: alt }))}` : ''}</span>` : ''}</td>
+                <td>${hatPhase ? `<span class="phase" data-phase="${esc(phase)}">${esc(t('phase.' + phase))}</span><br>
+                    <span class="empf">${esc(t('empfehlung.' + empf))}</span>` : `<span class="leer">${esc(t('keine_werte'))}</span>`}</td>
+                <td class="z">${lh === null ? '–' : `${Math.round(lh)} l/h`}</td>
+                <td class="z weg">${druck === null ? '–' : `${druck.toFixed(1)} mbar`}</td>
+            </tr>`;
+        }).join('');
+        this.shadowRoot.innerHTML = `<style>${UEBERSICHT_STIL}</style><ha-card>
+            ${titel ? `<h2>${esc(titel)}</h2>` : ''}
+            ${stoecke.length ? `<table><thead><tr><th></th><th>${esc(t('phase'))}</th><th class="z">${esc(t('wasser_lh'))}</th>
+                <th class="z weg">${esc(t('g.druck'))}</th></tr></thead><tbody>${zeilen}</tbody></table>` : `<p class="leer">${esc(t('kein_stock'))}</p>`}
+        </ha-card>`;
+        this.shadowRoot.querySelectorAll('tr[data-id]').forEach(tr => tr.addEventListener('click', () => {
+            const s = stoecke.find(x => x.entry_id === tr.dataset.id);
+            const ziel = this._config.ziel;
+            if (ziel) { navigiere(ziel); return; }
+            this.dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId: s.sensoren.empfehlung }, bubbles: true, composed: true }));
+        }));
+    }
+
+    getCardSize() {
+        return 1 + (this._stoecke?.length || 1);
     }
 }
 
 if (!customElements.get('drywatch-card')) customElements.define('drywatch-card', DrywatchCard);
+if (!customElements.get('drywatch-uebersicht')) customElements.define('drywatch-uebersicht', DrywatchUebersicht);
+DrywatchCard.getStubConfig = () => ({});
+DrywatchUebersicht.getStubConfig = () => ({});
 window.customCards = window.customCards || [];
-if (!window.customCards.some(c => c.type === 'drywatch-card')) {
-    window.customCards.push({
-        type: 'drywatch-card',
-        name: 'DryWatch Heubelüftung',
-        description: 'Wasserentzug, Trocknungsphase und Empfehlung für die Heubelüftung (AGFF)',
-        documentationURL: 'https://github.com/AGFF-ADCF-APF/agff-drywatch-hacs'
-    });
+for (const [type, name, description] of [
+    ['drywatch-card', 'DryWatch Heubelüftung', 'Ein oder mehrere Heustöcke: Wasserentzug, Phase, Empfehlung, Handwerte (AGFF)'],
+    ['drywatch-uebersicht', 'DryWatch Übersicht', 'Alle Heustöcke in einer Tabelle (AGFF)']
+]) {
+    if (!window.customCards.some(c => c.type === type)) {
+        window.customCards.push({ type, name, description, documentationURL: 'https://github.com/AGFF-ADCF-APF/agff-drywatch-hacs' });
+    }
 }

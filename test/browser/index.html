@@ -1,0 +1,69 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Nachgebautes Home Assistant für die DryWatch-Cards: zwei Stöcke (Ost mit Sensoren, übersteuertem Wert, Druck von Hand und
+     Luftmenge aus Kennlinie; West nur von Hand, zwei Werte veraltet). Aufruf über scripts/browser-test.sh. -->
+<style>body{margin:0;padding:12px;background:#f0f0f0;font-family:sans-serif} .reihe{display:grid;gap:12px}
+ha-card{display:block;background:#fff;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.2)}</style></head><body>
+<script type="module" src="/custom_components/drywatch/frontend/drywatch-card.js"></script>
+<div class="reihe"><div id="uebersicht"></div><div id="karte"></div></div>
+<script type="module">
+customElements.define('ha-card', class extends HTMLElement {});
+const jetzt = Date.now();
+const iso = h => new Date(jetzt - h * 3.6e6).toISOString();
+const states = {};
+const set = (id, state, attributes = {}) => { states[id] = { entity_id: id, state: String(state), attributes }; };
+set('sensor.zuluft_temperatur', 22, { device_class: 'temperature', unit_of_measurement: '°C', friendly_name: 'Zuluft Temperatur' });
+set('sensor.zuluft_feuchte', 50, { device_class: 'humidity', unit_of_measurement: '%', friendly_name: 'Zuluft Feuchte' });
+set('sensor.abluft_temperatur', 18, { device_class: 'temperature', unit_of_measurement: '°C', friendly_name: 'Abluft Temperatur' });
+set('sensor.abluft_feuchte', 85, { device_class: 'humidity', unit_of_measurement: '%', friendly_name: 'Abluft Feuchte' });
+set('sensor.druck_kanal', 350, { device_class: 'pressure', unit_of_measurement: 'Pa', friendly_name: 'Druck Kanal' });
+// Stock Ost: Sensoren, Abluft-Feuchte übersteuert, Druck von Hand (alt), Luftmenge aus Kennlinie
+const ost = {
+  entry_id: 'ost', name: 'Heustock Ost', hoehe: 600, flaeche: 100, geladen: true,
+  luefter: { name: 'Lanker/Aebi BL 19 (Nr. 1067T | 5.5 kW | 680 rpm)', marke: 'Lanker/Aebi', modell: 'BL 19', kw: 5.5, pmax: 6.7,
+             punkte: [{p:2,q:12.8,kw:6.1},{p:3,q:11.5,kw:6.4},{p:4,q:10.2,kw:6.5},{p:5,q:8.6,kw:6.5},{p:6,q:6.6,kw:6}] },
+  quellen: { t_aussen:{quelle:'keine'}, rf_aussen:{quelle:'keine'}, t_zuluft:{quelle:'sensor',entity:'sensor.zuluft_temperatur'},
+    rf_zuluft:{quelle:'sensor',entity:'sensor.zuluft_feuchte'}, t_abluft:{quelle:'sensor',entity:'sensor.abluft_temperatur'},
+    rf_abluft:{quelle:'sensor',entity:'sensor.abluft_feuchte'}, druck:{quelle:'hand'}, luftmenge:{quelle:'kennlinie'} },
+  hand: { t_zuluft:'number.ost_t_zuluft_hand', rf_zuluft:'number.ost_rf_zuluft_hand', t_abluft:'number.ost_t_abluft_hand',
+    rf_abluft:'number.ost_rf_abluft_hand', druck:'number.ost_druck_hand' },
+  sensoren: { wasserentzug:'sensor.ost_wasserentzug', wasser_pro_m3:'sensor.ost_wasser_pro_m3', ts_schaetzung:'sensor.ost_ts', phase:'sensor.ost_phase',
+    empfehlung:'sensor.ost_empfehlung', geschwindigkeit:'sensor.ost_v', druck:'sensor.ost_druck', luftmenge:'sensor.ost_luftmenge', handwerte:'sensor.ost_handwerte' }
+};
+for (const g of ['t_zuluft','rf_zuluft','t_abluft']) set(ost.hand[g], 'unknown', { gesetzt: null });
+set(ost.hand.rf_abluft, 80, { gesetzt: iso(2.5), gesetzt_von: 'Martin' });
+set(ost.hand.druck, 3.5, { gesetzt: iso(30) });
+set('sensor.ost_druck', 3.5); set('sensor.ost_luftmenge', 10.85); set('sensor.ost_phase', 'haupt'); set('sensor.ost_empfehlung', 'dauer');
+set('sensor.ost_wasserentzug', 130); set('sensor.ost_wasser_pro_m3', 3.1); set('sensor.ost_ts', 75); set('sensor.ost_v', 0.11);
+set('sensor.ost_handwerte', 2, { quellen: { t_aussen:'keine', rf_aussen:'keine', t_zuluft:'sensor', rf_zuluft:'sensor', t_abluft:'sensor', rf_abluft:'uebersteuert', druck:'hand', luftmenge:'kennlinie' }, veraltet: [], alter_h: {} });
+// Stock West: alles von Hand, Temperatur Zuluft veraltet
+const west = JSON.parse(JSON.stringify(ost));
+Object.assign(west, { entry_id: 'west', name: 'Heustock West', luefter: null,
+  quellen: Object.fromEntries(Object.keys(ost.quellen).map(g => [g, { quelle: 'hand' }])) });
+west.quellen.druck = { quelle: 'keine' }; west.quellen.t_aussen = { quelle: 'keine' }; west.quellen.rf_aussen = { quelle: 'keine' };
+west.hand = Object.fromEntries(['t_zuluft','rf_zuluft','t_abluft','rf_abluft','luftmenge'].map(g => [g, `number.west_${g}_hand`]));
+west.sensoren = Object.fromEntries(Object.entries(ost.sensoren).map(([k, v]) => [k, v.replace('ost', 'west')]));
+const wh = { t_zuluft: [20, 7], rf_zuluft: [60, 7], t_abluft: [17, 1], rf_abluft: [92, 1], luftmenge: [9, 50] };
+for (const [g, [v, h]] of Object.entries(wh)) set(west.hand[g], v, { gesetzt: iso(h), gesetzt_von: 'Martin' });
+set('sensor.west_handwerte', 5, { quellen: { t_aussen:'keine', rf_aussen:'keine', t_zuluft:'hand', rf_zuluft:'hand', t_abluft:'hand', rf_abluft:'hand', druck:'keine', luftmenge:'hand' }, veraltet: ['t_zuluft','rf_zuluft'], alter_h: {} });
+set('sensor.west_phase', 'start'); set('sensor.west_empfehlung', 'dauer_pflicht'); set('sensor.west_wasserentzug', 25);
+set('sensor.west_druck', 'unavailable');
+window.aufrufe = [];
+const hass = {
+  states, language: 'de', locale: { language: 'de' },
+  callWS: async m => { window.aufrufe.push(m); if (m.type === 'drywatch/stoecke') return { stoecke: [ost, west], admin: true }; return {}; },
+  callService: async (d, s, data) => { window.aufrufe.push({ d, s, data }); }
+};
+window.hass = hass;
+const parameter = new URLSearchParams(location.search);
+const karte = document.createElement('drywatch-card');
+karte.setConfig(JSON.parse(parameter.get('cfg') || '{"ansicht":"tabs"}'));
+document.getElementById('karte').appendChild(karte);
+karte.hass = hass;
+const ue = document.createElement('drywatch-uebersicht');
+ue.setConfig({});
+document.getElementById('uebersicht').appendChild(ue);
+ue.hass = hass;
+window.karte = karte;
+setTimeout(() => { karte.hass = { ...hass }; ue.hass = { ...hass }; }, 100);
+</script>
+</body></html>

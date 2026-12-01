@@ -1,21 +1,14 @@
-# Dashboard «DryWatch Test»: links die Card, rechts die Schieberegler (Testsensoren).
+# Dashboard «DryWatch Test»: Übersicht und Card (alle Stöcke als Reiter), rechts die Schieberegler (Testsensoren).
+# Einen zweiten Stock legt man in der Card unter ⚙ → «Weiteren Heustock einrichten» an.
 views:
   - title: DryWatch
     type: sections
     max_columns: 2
     sections:
       - cards:
+          - type: custom:drywatch-uebersicht
           - type: custom:drywatch-card
-            hoehe: 600
-            flaeche: 100
-            entities:
-              t_zuluft: sensor.zuluft_temperatur
-              rf_zuluft: sensor.zuluft_feuchte
-              t_abluft: sensor.abluft_temperatur
-              rf_abluft: sensor.abluft_feuchte
-              t_aussen: sensor.aussen_temperatur
-              rf_aussen: sensor.aussen_feuchte
-              luftmenge: sensor.luefter_luftmenge
+            ansicht: tabs
       - cards:
           - type: entities
             title: Testsensoren
@@ -27,3 +20,4 @@ views:
               - input_number.t_aussen
               - input_number.rf_aussen
               - input_number.luftmenge
+              - input_number.druck

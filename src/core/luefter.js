@@ -4,7 +4,8 @@ import { RICHTWERTE } from './konfig.js';
 /**
  * Liest die Heulüfterliste Bund/FAT (CSV mit Semikolon).
  * Spalten: Hersteller;Modell_Nr;Typ;Handelsname;Nenndrehzahl_rpm;Motor_Nennleistung_kW;Max_Druck_mbar;Vol_2mbar;Pwr_2mbar;… bis 8 mbar
- * @returns {Array<{name:string, kw:number, pmax:number, punkte:Array<{p:number,q:number,kw:number}>}>}
+ * @returns {Array<{name:string, marke:string, modell:string, nr:string, rpm:number|null, kw:number, pmax:number,
+ *                   punkte:Array<{p:number,q:number,kw:number}>}>}
  */
 export function leseLuefterliste(text) {
     const liste = [];
@@ -27,7 +28,10 @@ export function leseLuefterliste(text) {
             const ikw = iq + 1;
             if (c[iq] && c[iq].trim()) punkte.push({ p, q: parseFloat(c[iq]), kw: parseFloat(c[ikw]) });
         }
-        liste.push({ name, kw, pmax: parseFloat(c[6]), punkte });
+        liste.push({
+            name, kw, pmax: parseFloat(c[6]), punkte,
+            marke: c[0].trim(), modell: (c[3] || '').trim(), nr: modell, rpm: Number.isFinite(rpm) ? rpm : null
+        });
     }
     return liste;
 }
@@ -102,4 +106,48 @@ export function luefterVorschlaege({ flaeche, sollSpez, druck, liste, anzahl = 5
         .sort((x, y) => x.punktzahl - y.punktzahl)
         .slice(0, anzahl);
     return basis;
+}
+
+/**
+ * Freie Suche in der Lüfterliste über Marke, Modell, Nummer und Leistungsdaten.
+ * Wörter müssen alle passen. Zahlen mit Einheit: «7.5 kW» (±5 %), «12 m3/s» oder «12 m³/s» (eine Kennlinie trifft ±10 %),
+ * «680 rpm» (±3 %), «8 mbar» (Maximaldruck ≥). Zahl ohne Einheit: kW, Luftmenge, Drehzahl oder Nummer.
+ * @returns {Array} Treffer in der Reihenfolge der Liste
+ */
+export function sucheLuefter(liste, text) {
+    const q = String(text || '').toLowerCase().replace(/m3/g, 'm³').replace(/,/g, '.').trim();
+    if (!q) return liste.slice();
+    const bedingungen = [];
+    const re = /(\d+(?:\.\d+)?)\s*(kw|m³\/s|m³\/h|rpm|u\/min|mbar)?|(\S+)/g;
+    let m;
+    while ((m = re.exec(q))) {
+        if (m[3]) {
+            const wort = m[3];
+            bedingungen.push(l => heuhaufen(l).includes(wort));
+            continue;
+        }
+        const roh = m[1];
+        const z = parseFloat(roh);
+        const einheit = m[2];
+        const nah = (ist, rel) => Number.isFinite(ist) && Math.abs(ist - z) <= Math.max(rel * z, 1e-9);
+        const qPasst = (l, zz) => l.punkte.some(pt => Math.abs(pt.q - zz) <= 0.1 * zz);
+        if (einheit === 'kw') bedingungen.push(l => nah(l.kw, 0.05));
+        else if (einheit === 'm³/s') bedingungen.push(l => qPasst(l, z));
+        else if (einheit === 'm³/h') bedingungen.push(l => qPasst(l, z / 3600));
+        else if (einheit === 'rpm' || einheit === 'u/min') bedingungen.push(l => nah(l.rpm, 0.03));
+        else if (einheit === 'mbar') bedingungen.push(l => l.pmax >= z);
+        else bedingungen.push(l => nah(l.kw, 0.05) || qPasst(l, z) || nah(l.rpm, 0.03) || heuhaufen(l).includes(roh));
+    }
+    return liste.filter(l => bedingungen.every(b => b(l)));
+}
+
+function heuhaufen(l) {
+    return `${l.marke || ''} ${l.modell || ''} ${l.nr || ''} ${l.name || ''}`.toLowerCase();
+}
+
+/** Marken mit Anzahl Modellen, alphabetisch. */
+export function luefterMarken(liste) {
+    const n = new Map();
+    for (const l of liste) n.set(l.marke, (n.get(l.marke) || 0) + 1);
+    return [...n.entries()].map(([marke, anzahl]) => ({ marke, anzahl })).sort((a, b) => a.marke.localeCompare(b.marke, 'de'));
 }

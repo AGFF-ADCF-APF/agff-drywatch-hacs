@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
     luftdruck, wasserentzug, standardLuftdruck, relativeFeuchte, absoluteFeuchte,
     lagerKennwerte, druckAufschluesselung, schichtDruckFaktor, rostHoeheKittl,
-    leseLuefterliste, betriebspunkt, luefterVorschlaege,
+    leseLuefterliste, betriebspunkt, luefterVorschlaege, sucheLuefter, luefterMarken,
     tsSchaetzung, phaseIndex, empfehlung, auswerten
 } from '../src/core/index.js';
 
@@ -103,4 +103,33 @@ test('Gesamtauswertung', () => {
     nah(mitLuefter.luftmenge, 11, 1e-9, 'Luftmenge aus Kennlinie');
     nah(mitLuefter.effizienz, (11 * 300 / 1000 / 7.5) * 100, 1e-9, 'Effizienz');
     assert.equal(mitLuefter.ampel.druck, 'gruen');
+});
+
+test('Betriebspunkt stimmt mit den Vektoren überein (gleiche Werte prüft der Python-Port)', () => {
+    for (const v of vektoren.betriebspunkt) {
+        const r = betriebspunkt(v.luefter, v.druck);
+        nah(r.luftmenge, v.luftmenge, 1e-6, 'Luftmenge');
+        nah(r.leistung, v.leistung, 1e-6, 'Leistung');
+        assert.equal(r.moeglich, v.moeglich);
+    }
+});
+
+test('Lüftersuche und Marken', () => {
+    const liste = leseLuefterliste(readFileSync(new URL('../src/daten/luefterliste.csv', import.meta.url), 'utf8'));
+    const marken = luefterMarken(liste);
+    assert.ok(marken.length >= 7);
+    assert.equal(marken.reduce((s, m) => s + m.anzahl, 0), liste.length);
+    assert.ok(marken.some(m => m.marke === 'Lanker/Aebi'));
+    assert.equal(sucheLuefter(liste, '').length, liste.length);
+    const bl19 = sucheLuefter(liste, 'aebi bl 19');
+    assert.ok(bl19.length >= 1 && bl19.every(l => l.marke === 'Lanker/Aebi'));
+    const kw = sucheLuefter(liste, '7.5 kW');
+    assert.ok(kw.length > 0 && kw.every(l => Math.abs(l.kw - 7.5) <= 0.375));
+    const q = sucheLuefter(liste, '12 m3/s');
+    assert.ok(q.length > 0 && q.every(l => l.punkte.some(pt => Math.abs(pt.q - 12) <= 1.2)));
+    assert.deepEqual(sucheLuefter(liste, '12 m³/s').length, q.length);
+    const beides = sucheLuefter(liste, 'stabag 7,5 kw');
+    assert.ok(beides.every(l => l.marke === 'Stabag' && Math.abs(l.kw - 7.5) <= 0.375));
+    assert.equal(sucheLuefter(liste, 'gibtesnicht').length, 0);
+    assert.ok(liste.find(l => l.marke === 'Lanker/Aebi').modell === 'BL 19');
 });

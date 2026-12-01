@@ -17,8 +17,9 @@ Ein gemeinsamer JS-Kern, zwei Wege zu den Leuten:
 
 ```
 src/core/          Berechnung, reine Funktionen ohne DOM (physik, lager, luefter, auswertung, konfig)
-src/ui/            Web Component <agff-drywatch>: Eingaben, Ergebnis, Wissen; Texte de/fr/it/en (rm → de)
-src/card/          Lovelace-Card, reicht Sensorwerte an <agff-drywatch> weiter
+src/ui/            Web Component <agff-drywatch>: Eingaben, Herkunft der Werte, Ergebnis, Wissen; Texte de/fr/it/en (rm → de)
+                   <agff-luefter-wahl>: Lüfter wählen (Marken → Modelle, Suche über Marke, Modell, kW, m³/s)
+src/card/          Lovelace-Cards drywatch-card (Stock, Reiter, ⚙ Einstellungen) und drywatch-uebersicht
 src/grav/          Einstieg für das Grav-Plugin
 src/daten/         Wissenstexte (Markdown) und Heulüfterliste Bund/FAT (CSV)
 custom_components/drywatch/   HA-Integration (Python): Einrichtung im UI, berechnete Sensoren, liefert die Card aus
@@ -39,6 +40,7 @@ Auf dem Heimserver ist kein Node installiert; das Skript nimmt einen festgenagel
 scripts/build.sh          # Tests (JS + Python), Card, Grav-Asset, dist/grav-plugin-agff-drywatch-<version>.zip
 scripts/build.sh test     # nur Tests
 scripts/ha-test.sh        # Integration in einem echten Home Assistant (pytest, ohne UI), im Python-Container
+scripts/browser-test.sh   # Cards im Browser (Playwright) mit nachgebautem Home Assistant, Bilder in dist/browser/
 ```
 
 `scripts/ha-test.sh` nimmt Home Assistant 2026.10.4. Die Mindestversion aus `hacs.json` (2024.12.0) prüft man mit
@@ -49,34 +51,44 @@ Nach Änderungen an `src/` immer bauen und `custom_components/drywatch/frontend/
 Version überall gleich halten: `package.json`, `custom_components/drywatch/manifest.json`, `custom_components/drywatch/const.py`, `grav/blueprints.yaml`.
 
 Test-Home-Assistant mit Schiebereglern statt echter Sensoren: `cd ha-test && docker compose up -d`, dann
-http://192.168.0.73:8123 (nur LAN), Testkonto im Browser anlegen, Integration DryWatch hinzufügen, Dashboard «DryWatch Test».
+http://192.168.0.73:8123 (nur LAN; sonst SSH-Tunnel `ssh -N -L 8123:127.0.0.1:8123 dev@192.168.0.73` und http://localhost:8123),
+Testkonto im Browser anlegen, Integration DryWatch hinzufügen, Dashboard «DryWatch Test». Nach Änderungen an der Integration
+`docker compose restart`.
 
 Ausprobieren ohne HA und Grav: nach dem Bauen `python3 -m http.server` im Repo-Ordner, dann `/demo/` öffnen.
 
 ## Home Assistant
 
 1. HACS → Benutzerdefinierte Repositories → `https://github.com/AGFF-ADCF-APF/agff-drywatch-hacs`, Kategorie *Integration*.
-2. Installieren, HA neu starten, *Einstellungen → Geräte & Dienste → Integration hinzufügen → DryWatch*.
-3. Sensoren wählen: Zuluft und Abluft (Temperatur, Feuchte) sind Pflicht, aussen und Luftmenge freiwillig; Höhe und Stockfläche.
-   Ohne Luftmengen-Sensor kann eine feste Luftmenge eingetragen werden.
-4. Card ins Dashboard (die Integration meldet sie selbst als Frontend-Modul an):
+2. Installieren, HA neu starten, *Einstellungen → Geräte & Dienste → Integration hinzufügen → DryWatch*: Name, Höhe und
+   Stockfläche. Ein Eintrag je Heustock; weitere Stöcke genauso (oder in der Card unter ⚙).
+3. Card ins Dashboard (die Integration meldet sie selbst als Frontend-Modul an):
 
 ```yaml
 type: custom:drywatch-card
-hoehe: 600
-flaeche: 100
-entities:
-  t_zuluft: sensor.zuluft_temperatur
-  rf_zuluft: sensor.zuluft_feuchte
-  t_abluft: sensor.heustock_temperatur
-  rf_abluft: sensor.heustock_feuchte
-  t_aussen: sensor.aussen_temperatur     # freiwillig
-  rf_aussen: sensor.aussen_feuchte       # freiwillig
-  luftmenge: sensor.luefter_luftmenge    # freiwillig, m³/s oder m³/h
-# wissen: false                          # Hintergrundwissen ausblenden
+stock: Heustock Ost      # ohne Angabe: der einzige Stock, bei mehreren alle als Reiter
+# ansicht: tabs          # alle Stöcke als Reiter
+# wissen: false          # Hintergrundwissen ausblenden
 ```
 
-Werte ohne Sensor gibt man in der Card von Hand ein; sie bleiben im Browser gespeichert.
+```yaml
+type: custom:drywatch-uebersicht   # alle Stöcke in einer Tabelle: Phase, Empfehlung, Wasserentzug, Druck, Handwerte
+# ziel: /dashboard-heu/0           # Klick auf eine Zeile öffnet dieses Dashboard (sonst die Empfehlung)
+```
+
+4. In der Card unter **⚙ Einstellungen** (nur Admins) je Wert die Quelle wählen: **Sensor**, **von Hand** oder **keine**
+   (aussen, Druck, Luftmenge); die Luftmenge auch **aus Druck + Lüfter** (Kennlinie des gewählten Lüfters aus der Liste
+   Bund/FAT). Dort auch Name, Höhe, Fläche und Lüfter.
+
+**Handwerte** sind Entitäten der Integration (`number.<stock>_…_hand`): Sie gelten für alle Geräte, haben einen Verlauf und
+merken sich Zeitpunkt und Person. In der Card sind sie orange markiert, mit Alter; Temperatur und Feuchte gelten nach 6 h als
+veraltet, Druck und Luftmenge nach 7 Tagen (dann rot). Einen Sensor kann man mit **✎ von Hand** übersteuern (z. B. defekt);
+der Handwert läuft nach 24 h ab oder wird mit **↺ Sensor** zurückgenommen (Dienst `drywatch.handwert_loeschen`).
+Handwerte darf jede angemeldete Person setzen.
+
+Sensoren je Stock: Wasserentzug (l/h), Wasserentzug je m³, TS-Schätzung, Phase, Empfehlung, Luftgeschwindigkeit, Druck,
+Luftmenge (Attribut `herkunft`) und *Handwerte in Gebrauch* (Attribute `quellen`, `veraltet`, `alter_h`) für Automationen.
+Einheiten werden umgerechnet (Pa/hPa/kPa/bar → mbar, m³/h → m³/s, °F → °C).
 
 ## Grav
 
@@ -87,7 +99,8 @@ ZIP unter `user/plugins/` entpacken (Ordner `agff-drywatch`), dann in einer Seit
 [drywatch hoehe=800 flaeche=120 luftmenge=13 wissen=nein]
 ```
 
-Das Skript wird nur auf Seiten mit dem Baustein geladen. Sprache = aktive Grav-Sprache. Merkblätter und Bilder im Wissen
+Alle Werte gibt man von Hand ein (im Browser gespeichert). Mit gewähltem Lüfter und Druck rechnet die Seite die Luftmenge aus
+der Kennlinie. Das Skript wird nur auf Seiten mit dem Baustein geladen. Sprache = aktive Grav-Sprache. Merkblätter und Bilder im Wissen
 verlinken auf `datei_basis` (Vorgabe: die Unterlagen bei apps.graswachstum.ch/drywatch).
 
 ## Lizenz
