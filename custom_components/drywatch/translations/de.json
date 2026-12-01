@@ -3,18 +3,11 @@
     "step": {
       "user": {
         "title": "DryWatch Heubelüftung",
+        "description": "Ein Eintrag je Heustock. Sensoren, Handwerte und Lüfter wählt man danach in der DryWatch-Card (⚙) oder in den Optionen.",
         "data": {
-          "name": "Name",
-          "t_aussen": "Temperatur aussen",
-          "rf_aussen": "Feuchte aussen",
-          "t_zuluft": "Temperatur Zuluft",
-          "rf_zuluft": "Feuchte Zuluft",
-          "t_abluft": "Temperatur Abluft (über dem Stock)",
-          "rf_abluft": "Feuchte Abluft (über dem Stock)",
-          "luftmenge": "Luftmenge (Sensor, m³/s oder m³/h)",
+          "name": "Name des Heustocks",
           "hoehe": "Höhe über Meer",
-          "flaeche": "Stockfläche",
-          "luftmenge_fix": "Luftmenge fest (ohne Sensor)"
+          "flaeche": "Stockfläche"
         }
       }
     }
@@ -23,6 +16,7 @@
     "step": {
       "init": {
         "title": "DryWatch Heubelüftung",
+        "description": "Für jeden Wert einen Sensor wählen. Leer lassen = Wert in der Card von Hand eingeben.",
         "data": {
           "t_aussen": "Temperatur aussen",
           "rf_aussen": "Feuchte aussen",
@@ -30,10 +24,10 @@
           "rf_zuluft": "Feuchte Zuluft",
           "t_abluft": "Temperatur Abluft (über dem Stock)",
           "rf_abluft": "Feuchte Abluft (über dem Stock)",
-          "luftmenge": "Luftmenge (Sensor, m³/s oder m³/h)",
+          "druck": "Statischer Druck (Sensor)",
+          "luftmenge": "Luftmenge (Sensor)",
           "hoehe": "Höhe über Meer",
-          "flaeche": "Stockfläche",
-          "luftmenge_fix": "Luftmenge fest (ohne Sensor)"
+          "flaeche": "Stockfläche"
         }
       }
     }
@@ -52,6 +46,15 @@
       "geschwindigkeit": {
         "name": "Luftgeschwindigkeit"
       },
+      "druck": {
+        "name": "Statischer Druck"
+      },
+      "luftmenge": {
+        "name": "Luftmenge"
+      },
+      "handwerte": {
+        "name": "Handwerte in Gebrauch"
+      },
       "phase": {
         "name": "Trocknungsphase",
         "state": {
@@ -64,13 +67,45 @@
       "empfehlung": {
         "name": "Empfehlung",
         "state": {
-          "dauer_pflicht": "Dauerbetrieb (mind. 24 h)",
+          "dauer_pflicht": "Dauerbetrieb (mindestens 24 h)",
           "dauer": "Dauerbetrieb",
-          "ineffizient": "Ineffizient: stoppen oder aufbereiten",
+          "ineffizient": "Ineffizient: abstellen oder Luft aufbereiten",
           "intervall": "Intervallbetrieb",
-          "aus": "Lüftung aus"
+          "aus": "Lüfter aus"
         }
       }
+    },
+    "number": {
+      "hand_t_aussen": {
+        "name": "Temperatur aussen (Hand)"
+      },
+      "hand_rf_aussen": {
+        "name": "Feuchte aussen (Hand)"
+      },
+      "hand_t_zuluft": {
+        "name": "Temperatur Zuluft (Hand)"
+      },
+      "hand_rf_zuluft": {
+        "name": "Feuchte Zuluft (Hand)"
+      },
+      "hand_t_abluft": {
+        "name": "Temperatur Abluft (Hand)"
+      },
+      "hand_rf_abluft": {
+        "name": "Feuchte Abluft (Hand)"
+      },
+      "hand_druck": {
+        "name": "Statischer Druck (Hand)"
+      },
+      "hand_luftmenge": {
+        "name": "Luftmenge (Hand)"
+      }
+    }
+  },
+  "services": {
+    "handwert_loeschen": {
+      "name": "Handwert entfernen",
+      "description": "Entfernt einen DryWatch-Handwert. Hat der Wert einen Sensor, gilt wieder der Sensor."
     }
   }
 }

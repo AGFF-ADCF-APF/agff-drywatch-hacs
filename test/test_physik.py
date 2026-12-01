@@ -24,6 +24,13 @@ class PhysikTest(unittest.TestCase):
             self.assertAlmostEqual(r["wasser_pro_m3"], v["wasserProM3"], delta=1e-5)
             self.assertAlmostEqual(r["wasser_lh"], v["wasserLh"], delta=1e-2)
 
+    def test_betriebspunkt(self):
+        for v in VEKTOREN["betriebspunkt"]:
+            r = physik.betriebspunkt(v["luefter"], v["druck"])
+            self.assertAlmostEqual(r["luftmenge"], v["luftmenge"], delta=1e-5)
+            self.assertAlmostEqual(r["leistung"], v["leistung"], delta=1e-5)
+            self.assertEqual(r["moeglich"], v["moeglich"])
+
     def test_phase_und_empfehlung(self):
         self.assertEqual(physik.ts_schaetzung(97), 55)
         self.assertEqual(physik.ts_schaetzung(85), 75)

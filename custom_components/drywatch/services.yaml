@@ -1,0 +1,5 @@
+handwert_loeschen:
+  target:
+    entity:
+      integration: drywatch
+      domain: number

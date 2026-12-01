@@ -74,3 +74,32 @@ def empfehlung(ph: str, wasser_pro_m3: float) -> str:
     if ph == "end":
         return "intervall"
     return "aus"
+
+
+def betriebspunkt(luefter: dict | None, druck_mbar: float) -> dict:
+    """Betriebspunkt eines Lüfters bei gegebenem Gegendruck (Port von luefter.js, lineare Interpolation der Kennlinie).
+    luefter = {"pmax": mbar, "punkte": [{"p": mbar, "q": m³/s, "kw": kW}, …]} → luftmenge m³/s, leistung kW, moeglich."""
+    ziel = max(0.0, float(druck_mbar or 0))
+    pmax = float((luefter or {}).get("pmax") or 0)
+    pts = sorted(
+        (
+            {"p": float(pt.get("p") or 0), "q": float(pt.get("q") or 0), "kw": float(pt.get("kw") or 0)}
+            for pt in (luefter or {}).get("punkte") or []
+        ),
+        key=lambda pt: pt["p"],
+    )
+    pts = [pt for pt in pts if pt["q"] >= 0]
+    if not pts or (pmax > 0 and ziel >= pmax):
+        return {"luftmenge": 0.0, "leistung": 0.0, "moeglich": False}
+    p1, p2 = pts[0], pts[-1]
+    for a, b in zip(pts, pts[1:]):
+        if a["p"] <= ziel <= b["p"]:
+            p1, p2 = a, b
+            break
+    if ziel < p1["p"]:
+        p1, p2 = {"p": 0.0, "q": p1["q"], "kw": p1["kw"]}, p1
+    nenner = p2["p"] - p1["p"]
+    r = 0.0 if abs(nenner) < 1e-6 else (ziel - p1["p"]) / nenner
+    luftmenge = max(0.0, p1["q"] + (p2["q"] - p1["q"]) * r)
+    leistung = max(0.0, p1["kw"] + (p2["kw"] - p1["kw"]) * r)
+    return {"luftmenge": luftmenge, "leistung": leistung, "moeglich": luftmenge > 0}

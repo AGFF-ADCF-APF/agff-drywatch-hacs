@@ -1,4 +1,5 @@
-"""Einrichtung im UI: Sensoren für Zuluft/Abluft (Pflicht), Aussen und Luftmenge (freiwillig), Höhe und Fläche."""
+"""Einrichtung im UI: ein Eintrag je Heustock. Zuerst nur Name, Höhe und Fläche; Quellen und Lüfter wählt man danach in der
+Card (⚙) oder als Rückfall in den Optionen."""
 
 from __future__ import annotations
 
@@ -11,11 +12,19 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
-from .const import CONF_FLAECHE, CONF_HOEHE, CONF_LUFTMENGE_FIX, DOMAIN, PFLICHT, QUELLEN
+from .const import (
+    CONF_FLAECHE, CONF_HOEHE, CONF_LUEFTER, CONF_QUELLEN, DOMAIN, GROESSEN, Q_HAND, Q_SENSOR, standard_quellen,
+)
+from .stock import konfig
 
-_TEMP = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="temperature"))
-_FEUCHTE = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="humidity"))
-_SENSOR = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor"))
+_SEL = {
+    "temperatur": selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="temperature")),
+    "feuchte": selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="humidity")),
+    "druck": selector.EntitySelector(
+        selector.EntitySelectorConfig(domain="sensor", device_class=["pressure", "atmospheric_pressure"])
+    ),
+    "sensor": selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor")),
+}
 
 
 def _zahl(minimum: float, maximum: float, schritt: float, einheit: str) -> selector.NumberSelector:
@@ -25,34 +34,40 @@ def _zahl(minimum: float, maximum: float, schritt: float, einheit: str) -> selec
     )
 
 
-def _schema(v: dict[str, Any], mit_name: bool) -> vol.Schema:
-    felder: dict[Any, Any] = {}
-    if mit_name:
-        felder[vol.Required(CONF_NAME, default=v.get(CONF_NAME, "Heustock"))] = str
-    for schluessel in QUELLEN:
-        art = vol.Required if schluessel in PFLICHT else vol.Optional
-        if schluessel == "luftmenge":
-            sel = _SENSOR
-        elif schluessel.startswith("t_"):
-            sel = _TEMP
-        else:
-            sel = _FEUCHTE
-        felder[art(schluessel, description={"suggested_value": v.get(schluessel)})] = sel
-    felder[vol.Required(CONF_HOEHE, default=v.get(CONF_HOEHE, 600))] = _zahl(0, 3000, 10, "m")
-    felder[vol.Required(CONF_FLAECHE, default=v.get(CONF_FLAECHE, 100))] = _zahl(1, 2000, 1, "m²")
-    felder[vol.Optional(CONF_LUFTMENGE_FIX, description={"suggested_value": v.get(CONF_LUFTMENGE_FIX)})] = _zahl(
-        0, 100, 0.1, "m³/s"
-    )
-    return vol.Schema(felder)
+def _anlage(v: dict[str, Any]) -> dict[Any, Any]:
+    return {
+        vol.Required(CONF_HOEHE, default=v.get(CONF_HOEHE, 600)): _zahl(0, 3000, 10, "m"),
+        vol.Required(CONF_FLAECHE, default=v.get(CONF_FLAECHE, 100)): _zahl(1, 2000, 1, "m²"),
+    }
+
+
+def _sensor_selector(g: str) -> selector.EntitySelector:
+    if g.startswith("t_"):
+        return _SEL["temperatur"]
+    if g.startswith("rf_"):
+        return _SEL["feuchte"]
+    if g == "druck":
+        return _SEL["druck"]
+    return _SEL["sensor"]
 
 
 class DrywatchConfigFlow(ConfigFlow, domain=DOMAIN):
-    VERSION = 1
+    VERSION = 2
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
-            return self.async_create_entry(title=user_input[CONF_NAME], data=user_input)
-        return self.async_show_form(step_id="user", data_schema=_schema({}, True))
+            return self.async_create_entry(
+                title=user_input[CONF_NAME],
+                data={CONF_NAME: user_input[CONF_NAME]},
+                options={
+                    CONF_HOEHE: user_input[CONF_HOEHE],
+                    CONF_FLAECHE: user_input[CONF_FLAECHE],
+                    CONF_QUELLEN: standard_quellen(),
+                    CONF_LUEFTER: None,
+                },
+            )
+        schema = vol.Schema({vol.Required(CONF_NAME, default="Heustock"): str, **_anlage({})})
+        return self.async_show_form(step_id="user", data_schema=schema)
 
     @staticmethod
     @callback
@@ -61,8 +76,30 @@ class DrywatchConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class DrywatchOptionsFlow(OptionsFlow):
+    """Rückfall zur Card: je Grösse ein Sensor (leer = von Hand), Höhe und Fläche. Lüfter, «keine» und «Kennlinie»
+    bleiben, wie sie in der Card gesetzt wurden, solange man hier keinen Sensor wählt."""
+
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        cfg = konfig(self.config_entry)
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
-        werte = dict(self.config_entry.options) if self.config_entry.options else dict(self.config_entry.data)
-        return self.async_show_form(step_id="init", data_schema=_schema(werte, False))
+            quellen = {}
+            for g, alt in cfg[CONF_QUELLEN].items():
+                entity = user_input.get(g)
+                if entity:
+                    quellen[g] = {"quelle": Q_SENSOR, "entity": entity}
+                elif alt["quelle"] == Q_SENSOR:
+                    quellen[g] = {"quelle": Q_HAND}
+                else:
+                    quellen[g] = alt
+            return self.async_create_entry(data={
+                **self.config_entry.options,
+                CONF_HOEHE: user_input[CONF_HOEHE],
+                CONF_FLAECHE: user_input[CONF_FLAECHE],
+                CONF_QUELLEN: quellen,
+            })
+        felder: dict[Any, Any] = {}
+        for g in GROESSEN:
+            vorschlag = cfg[CONF_QUELLEN][g].get("entity") if cfg[CONF_QUELLEN][g]["quelle"] == Q_SENSOR else None
+            felder[vol.Optional(g, description={"suggested_value": vorschlag})] = _sensor_selector(g)
+        felder.update(_anlage(cfg))
+        return self.async_show_form(step_id="init", data_schema=vol.Schema(felder))
